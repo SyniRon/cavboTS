@@ -58,7 +58,7 @@ without checking the value space first. `opt_discordname` is free text.
 
 `latency_ms` measures how long the registered handler ran. For most commands
 that is the wait the user actually felt, because the placeholder / defer /
-followup patterns (ADR 0004) do their upstream work synchronously inside the
+followup patterns do their upstream work synchronously inside the
 handler.
 
 One command breaks that assumption, and its latency panel should be read
@@ -103,7 +103,7 @@ alert rules need to expect them.
 
 There is deliberately **no `status` or `error` label**. "No results found" is a
 successful outcome for the free-input commands; the cases where empty is a
-genuine fault already route to Sentry (ADR 0002), and panics reach Sentry via
+genuine fault already route to Sentry, and panics reach Sentry via
 `RecoverPanic`. Sentry owns the whole failure signal, and per-command error rate
 is answerable there through the `command` tag that `CaptureError` and
 `RecoverPanic` now set.
@@ -126,22 +126,6 @@ Two consequences worth knowing when adding a capture site:
   `utils.CaptureError` calls in `afsm.go`, `s6_trackers.go` and `awol.go`.
   Their events simply go untagged rather than wrongly tagged. Adding the key at those sites would widen tag coverage and
   is worth doing, but it was left out of the telemetry change.
-
-### Correction to ADR 0011: these names are *not* drop-in portable
-
-ADR 0011 records that the metric names are "chosen to be drop-in portable to a
-native `/metrics` endpoint" later, so that "moving the counter from
-Alloy-derived to native reuses the same series names; dashboards do not change."
-
-**That is not true, and the reason is the `loki_process_custom_` prefix above.**
-A native endpoint on the bot would expose `cavbot2_command_invocations_total`;
-the Alloy-derived series is `loki_process_custom_cavbot2_command_invocations_total`.
-Those are different series, so a later swap either renames every dashboard query
-or needs a Prometheus recording rule / `metric_relabel_configs` to bridge them.
-
-The decision itself still stands — log-derived metrics remain the right call for
-a bot with no HTTP surface — but the portability rationale was written on a
-false premise and ADR 0011 should be amended to say so.
 
 ---
 

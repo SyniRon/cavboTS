@@ -89,11 +89,11 @@ ignore it.
    members can tell it from the bot.
 2. On the 'Bot' tab, 'Reset Token' and copy it into `RECORDER_TOKENS`. Leave
    every Privileged Gateway Intent off. A recorder asks only for the guilds
-   and voice states intents ([ADR 0014](docs/adr/0014-voice-on-disgo-and-dave-go.md)).
+   and voice states intents.
 3. Under 'OAuth2 -> URL Generator', select the `bot` scope and the
    Administrator permission, then open the generated URL to invite the
    recorder to the same server as the bot. It holds Administrator like the
-   bot, since its token sits in the same environment (ADR 0014).
+   bot, since its token sits in the same environment.
 
 Another recorder is another application, its token added to `RECORDER_TOKENS`
 after a comma, with no code change. Two recorders record two channels at once,
@@ -322,7 +322,7 @@ CI enforces per-package coverage floors, listed in
 coverage. When coverage climbs past that, the floor check prints a RAISE line
 with the new floor, and the floor goes up in the same PR. A package with tests
 needs a floor. Without one, the check fails with a NO FLOOR line naming the
-floor to set. ADR 0005 has the reasoning.
+floor to set.
 
 To run the `store` tests on their own, start a throwaway database. The script
 prints its DSN, and the container's name on stderr:

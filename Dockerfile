@@ -1,4 +1,4 @@
-# This tag names the Go that CI, the gate and the image run on (ADR 0005), so
+# This tag names the Go that CI, the gate and the image run on, so
 # moving to a new Go, by hand or by a Dependabot update, changes this line
 # alone. Keep it one exact release. The gate fails a floating tag such as
 # golang:1.27, and fails a toolchain line in go.mod.
