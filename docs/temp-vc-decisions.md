@@ -322,8 +322,8 @@ From the 2026-08-06 PR comment. All still apply to whatever survives.
 
 ## Repo conventions this PR trips
 
-- ADR 0006: `NewRegistry()` is the only place commands are declared. `/voice` is registered from `main.go` instead. The fix has precedent: a package-level singleton plus a `Voice()` entry in the registry, the way `LOA()` and `Awol()` read `utils.GlobalLOACache` while `initLOACache()` runs separately in `main.go`. Gateway handlers must stay in `main.go` before `Open()`; the command declaration does not.
-- ADR 0001: manual Sentry capture, kept signal-rich. The PR has 14 unclassified capture sites.
+- `NewRegistry()` is the only place commands are declared. `/voice` is registered from `main.go` instead. The fix has precedent: a package-level singleton plus a `Voice()` entry in the registry, the way `LOA()` and `Awol()` read `utils.GlobalLOACache` while `initLOACache()` runs separately in `main.go`. Gateway handlers must stay in `main.go` before `Open()`; the command declaration does not.
+- Sentry capture is manual, to keep it signal-rich. The PR has 14 unclassified capture sites.
 - `GLOSSARY.md`: new domain terms belong there. The "Temporary voice channels" section now exists.
 - `CLAUDE.md`: a test-guild smoke test is a mandatory manual gate for user-facing command changes.
 - Land strategy is `pr` against `develop`. A human merges.

@@ -778,7 +778,7 @@ _Avoid_: current week (the one still running).
 ## Joiners
 
 New members of the Discord server, named to the people who welcome them
-(ADR 0022).
+(ADR 0021).
 
 **AO**:
 One of the regiment's games. The Joiners page names it by its AO role's

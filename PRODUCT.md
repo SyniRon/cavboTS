@@ -34,9 +34,9 @@ The panel runs inside the bot and signs people in with the regiment's own forum 
 - **Sign-in.** Visitors go from 7cav.us to the forum's OAuth page and back to the panel. The panel should read as part of the same site the whole way.
 - **From Discord to the panel.** A recording notice links to the recording in the panel when the recording stops. In a spawned channel the starter gets the link by DM as well, since the channel and its notice go once everyone has left. In any other channel the DM goes only when the notice is gone by then. That link is often opened on a phone.
 - **The war cycle.** A Foxhole war ends with a purge of the Foxhole roles, then a re-add of the approved Foxholers. These are the panel's busiest moments for Foxhole managers.
-- **Scale.** The live guild is near Discord's caps for roles and channels, so pickers can hold thousands of candidates (ADR 0013).
+- **Scale.** The live guild is near Discord's caps for roles and channels, so pickers can hold thousands of candidates.
 - **Latency.** At its slowest a page load takes about 20 seconds: a 10-second group check, then the page's 10-second time budget. The reverse proxy cuts requests off at 90 seconds. Foxhole actions run in the background, and their request redirects at once.
-- **Release.** A change members or panel users can see gets smoke-tested on a test guild before the release that ships it (ADR 0015, `docs/smoke-test.md`). Panel checks run in the desktop app's built-in browser.
+- **Release.** A change members or panel users can see gets smoke-tested on a test guild before the release that ships it (`docs/smoke-test.md`). Panel checks run in the desktop app's built-in browser.
 
 ## Capabilities and Constraints
 
@@ -53,11 +53,11 @@ Planned, not built:
 - Turning recording on in the live guild (#564).
 
 Constraints:
-- **Rendering.** The panel is Go HTML templates plus one stylesheet and one plain JavaScript file, all embedded in the bot binary. There is no framework, no build step and no CDN, and no page fetches from a third party, which is why the font is embedded (ADR 0013).
-- **Pages without script.** A page stays safe when its script doesn't run. A scripted control posts the stored state rather than an empty or partial one, and there is no second rendering for the no-script case. The Foxhole note is the one exception (ADR 0013).
+- **Rendering.** The panel is Go HTML templates plus one stylesheet and one plain JavaScript file, all embedded in the bot binary. There is no framework, no build step and no CDN, and no page fetches from a third party, which is why the font is embedded.
+- **Pages without script.** A page stays safe when its script doesn't run. A scripted control posts the stored state rather than an empty or partial one, and there is no second rendering for the no-script case. The Foxhole note is the one exception.
 - **Stored references.** A stored setting whose Discord object is gone or no longer eligible stays stored and is shown as unavailable, with the reason, until a person removes it (ADR 0012).
 - **Saves.** A preview comes before every Confirm, and a Confirm acts only on what its preview showed. A preview or save that would change nothing says so and stops. A save ends in a Post/Redirect/Get, and the GET works out the result again (CODING_STANDARDS.md).
-- **Error data.** Nothing the panel sends a browser, and no reply in Discord, carries error data except a time (ADR 0016, ADR 0018).
+- **Error data.** Nothing the panel sends a browser, and no reply in Discord, carries error data except a time.
 - **Deploy probe.** The release workflow's deploy probe reads the signed-out rail's version line. Its text must stay exactly `cavbot2 <version>`, as the comment in `panel/templates/layout.html` explains.
 - **Test hooks.** Templates carry `data-*` attributes (`data-field`, `data-cause`, `data-failure`, `data-rail`) that the panel tests read. Keep them through visual changes.
 
@@ -93,4 +93,4 @@ Constraints:
 
 The bar is WCAG 2.2 AA. A status is never shown by colour alone: every flag, tag and outcome carries words, so a colour-blind manager reads "No rank role" and "Not in the server" as text. Every new colour token gets a contrast check. The current tokens pass where they're used. Body text is 6.9:1 and muted text 5.4:1 on the block background. The red and green tokens (3.7:1 and 5.0:1) appear only as borders, with light text on top.
 
-Every address the panel sends someone to opens at the block it concerns, with that block's heading focused, whether or not the page script runs (ADR 0013). A refused save's answer counts. It opens at the refused form with the note in view under the heading, and the note is the heading's description, so a screen reader says why nothing saved as focus lands. The hub list is one of those blocks. Only an address that concerns the whole page, like a rail link, opens at the top.
+Every address the panel sends someone to opens at the block it concerns, with that block's heading focused, whether or not the page script runs. A refused save's answer counts. It opens at the refused form with the note in view under the heading, and the note is the heading's description, so a screen reader says why nothing saved as focus lands. The hub list is one of those blocks. Only an address that concerns the whole page, like a rail link, opens at the top.

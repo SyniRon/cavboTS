@@ -4,7 +4,7 @@ A smoke test runs a change on the test guild, where the bot is on the live
 gateway and the panel is in a real browser. CI reaches neither. Every change a
 member or panel user can see gets one before the release that ships it: a
 slash command, a panel page, or what the bot does to channels, roles and
-messages (ADR 0015).
+messages.
 
 A smoke test has two halves. The PR that makes the change writes its check
 list (step 1) and carries the `needs-smoke` label. A smoke pass (steps 2 to 6)

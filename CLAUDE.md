@@ -17,7 +17,7 @@ golangci-lint run --timeout=5m            # lint, configured in .golangci.yml (s
 docker build -t cavbot2:latest . && docker compose up   # run via Docker (see README step 4)
 ```
 
-Tests live in `*_test.go` files alongside the code they cover. Run them with `go test ./...`. Coverage floors live in `.github/coverage-floors.tsv`, and ADR 0005 says when to change one.
+Tests live in `*_test.go` files alongside the code they cover. Run them with `go test ./...`. Coverage floors live in `.github/coverage-floors.tsv`.
 
 The `store` package's tests run against a real Postgres named by `TEST_BOT_DB_DSN` and skip when it is unset. To run them, start a throwaway database and pass its DSN:
 
@@ -41,12 +41,12 @@ Review the README for required environment variables if you need them.
 
 ## Versioning & deploy
 
-`Version` is injected at Docker build via ldflags (see ADR 0003). Local `go build` / `go run` show `dev`.
+`Version` is injected at Docker build via ldflags. Local `go build` / `go run` show `dev`.
 
 ## Conventions worth knowing
 
 - Logging is `slog` via `utils.Info/Warn/Error/Debug` — always use these wrappers, not the stdlib `slog` directly, so log level routing stays consistent.
-- Report an internal failure with `utils.CaptureError`, which logs it and sends it to Sentry (ADR 0001). Every event from one capture site shares a stack trace, so a site that reports several kinds of failure files each in a Sentry issue of its own with `utils.CaptureErrorIn` and a fingerprint. A command sends its error reply, like no troopers found or a lookup that failed, with `refuse` for a refusal and `replyError` for any other (`commands/interaction_ack.go`). Both send through `utils.HandleError`, which lint forbids anywhere else in the `commands` production code. The message is fixed text plus any member input it names. The gate's `tools/errorreply` step fails where code takes data out of an error, such as its text or a status code, and hands it to anything but the log, Sentry, `fmt.Errorf`, a panic or a comparison that picks a fixed message. ADR 0016 says what a reply may carry. ADR 0018 says how the check works, and that a way past it counts as a bug only when code on `develop` or in the PR under review takes it.
+- Report an internal failure with `utils.CaptureError`, which logs it and sends it to Sentry. Every event from one capture site shares a stack trace, so a site that reports several kinds of failure files each in a Sentry issue of its own with `utils.CaptureErrorIn` and a fingerprint. A command sends its error reply, like no troopers found or a lookup that failed, with `refuse` for a refusal and `replyError` for any other (`commands/interaction_ack.go`). Both send through `utils.HandleError`, which lint forbids anywhere else in the `commands` production code. The message is fixed text plus any member input it names. The gate's `tools/errorreply` step fails where code takes data out of an error, such as its text or a status code, and hands it to anything but the log, Sentry, `fmt.Errorf`, a panic or a comparison that picks a fixed message. A time read off an error, such as Discord's 429 wait, may go in a reply. A way past the check counts as a bug only when code on `develop` or in the PR under review takes it.
 - Commands log a `"🚀 Starting ..."` line at entry and `"✨ Done!"` at successful exit, with `"command"`, `"username"`, and `"discord_id"` fields. Match this pattern when adding commands so log greps stay uniform.
 - Prefer ephemeral responses for admin/management commands (`MessageFlagsEphemeral`) — see `deferEphemeral` + `editEphemeral` for the deferred-ephemeral pattern.
 - Command reply tests read three things from a reply: the verdict marker that opens a line (✅, ❌ or ⚠️), the names it carries, and production constants for the phrases that tell cases apart. The rest of a sentence stays free to change. This covers new command tests and existing ones a change edits anyway.
@@ -81,8 +81,8 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domai
 
 ## CI gate
 
-Run `.github/scripts/gate.sh` before you push. CI's Build job runs the same script, and each run starts its own Postgres, so worktrees run it side by side. When its floor check prints RAISE, set those floors in the same PR (ADR 0005). The summary it ends with (commit, tree state, coverage per package) is the test evidence for a review of that commit.
+Run `.github/scripts/gate.sh` before you push. CI's Build job runs the same script, and each run starts its own Postgres, so worktrees run it side by side. When its floor check prints RAISE, set those floors in the same PR. The summary it ends with (commit, tree state, coverage per package) is the test evidence for a review of that commit.
 
 ## Review and release gates
 
-- **Smoke test on the test guild** for any change a member or panel user can see: a slash command, a panel page, or what the bot does in Discord. The PR lists its checks under **Smoke checks** and carries the `needs-smoke` label. A smoke pass runs them before the release that ships the change (ADR 0015), so publish a release only when no merged PR carries `needs-smoke`. `docs/smoke-test.md` covers writing the checks and running a pass.
+- **Smoke test on the test guild** for any change a member or panel user can see: a slash command, a panel page, or what the bot does in Discord. The PR lists its checks under **Smoke checks** and carries the `needs-smoke` label. A smoke pass runs them before the release that ships the change, so publish a release only when no merged PR carries `needs-smoke`. `docs/smoke-test.md` covers writing the checks and running a pass.
