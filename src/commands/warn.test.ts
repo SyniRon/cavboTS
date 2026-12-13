@@ -60,6 +60,7 @@ const role = (id: string, permission: boolean) => ({
 // and /warn's overrides, which let the mod role use it and nobody else.
 async function scene(t: TestContext) {
 	t.mock.method(log, "info", () => {});
+	t.mock.method(log, "warn", () => {});
 	t.mock.method(log, "error", () => {});
 	const s = {
 		db: await testDatabase(),
@@ -109,7 +110,24 @@ type Scene = Awaited<ReturnType<typeof scene>>;
 
 const rows = (db: Database) => db.select().from(warnings);
 
-type Target = { bot?: boolean; permissions?: bigint; inServer?: boolean };
+// A member as the interaction sends it raw, or as discord.js caches it,
+// where the roles include @everyone.
+const memberOf = (roles: string[], permissions: bigint, cached = false) =>
+	cached
+		? {
+				roles: {
+					cache: new Collection([guild, ...roles].map((id) => [id, {}])),
+				},
+				permissions: { bitfield: permissions },
+			}
+		: { roles, permissions: String(permissions) };
+
+type Target = {
+	bot?: boolean;
+	permissions?: bigint;
+	inServer?: boolean;
+	cached?: boolean;
+};
 
 // Runs /warn on `target` and returns its reply.
 async function warn(sc: Scene, reason: string, who: Target = {}) {
@@ -129,7 +147,7 @@ async function warn(sc: Scene, reason: string, who: Target = {}) {
 			getMember: () =>
 				who.inServer === false
 					? null
-					: { roles: [], permissions: String(who.permissions ?? 0n) },
+					: memberOf([], who.permissions ?? 0n, who.cached),
 			getString: () => reason,
 		},
 		deferReply: async () => {},
@@ -157,6 +175,7 @@ async function press(
 	sc: Scene,
 	roles: string[],
 	channelId = channel,
+	cached = false,
 ): Promise<string> {
 	const [notice] = sc.sent;
 	assert.ok(notice);
@@ -168,7 +187,7 @@ async function press(
 		channelId,
 		customId: buttonOf(notice),
 		user: { id: "777" },
-		member: { roles, permissions: String(use) },
+		member: memberOf(roles, use, cached),
 		memberPermissions: { bitfield: use },
 		message: {
 			id: "msg-1",
@@ -228,6 +247,10 @@ describe("/warn", () => {
 		for (const [who, phrase] of [
 			[{ bot: true }, botRefused],
 			[{ permissions: PermissionFlagsBits.Administrator }, adminRefused],
+			[
+				{ permissions: PermissionFlagsBits.Administrator, cached: true },
+				adminRefused,
+			],
 		] as const) {
 			const sc = await scene(t);
 			assertReply(await warn(sc, "Reason", who), "❌", phrase);
@@ -264,22 +287,24 @@ describe("/warn", () => {
 
 describe("the Remove button", () => {
 	it("removes the warning for a member who may warn, and marks the notice", async (t) => {
-		const sc = await scene(t);
-		await warn(sc, "Spamming comms");
+		for (const cached of [false, true]) {
+			const sc = await scene(t);
+			await warn(sc, "Spamming comms");
 
-		const reply = await press(sc, [modRole]);
+			const reply = await press(sc, [modRole], channel, cached);
 
-		assertReply(reply, "✅", removed);
-		assert.ok(reply.includes(userMention(target)));
-		assert.deepEqual(await rows(sc.db), []);
-		const [edit, ...others] = sc.edits;
-		assert.deepEqual(others, []);
-		assert.ok(edit);
-		assert.deepEqual(edit.components, []);
-		const [embed] = embedsOf(edit);
-		assert.equal(embed?.footer?.text, removedFooter);
-		assert.ok(embed?.author?.name.includes("rookie"));
-		assert.match(embed?.description ?? "", /^~~.*Spamming comms~~$/);
+			assertReply(reply, "✅", removed);
+			assert.ok(reply.includes(userMention(target)));
+			assert.deepEqual(await rows(sc.db), []);
+			const [edit, ...others] = sc.edits;
+			assert.deepEqual(others, []);
+			assert.ok(edit);
+			assert.deepEqual(edit.components, []);
+			const [embed] = embedsOf(edit);
+			assert.equal(embed?.footer?.text, removedFooter);
+			assert.ok(embed?.author?.name.includes("rookie"));
+			assert.match(embed?.description ?? "", /^~~.*Spamming comms~~$/);
+		}
 	});
 
 	it("changes nothing when it refuses", async (t) => {

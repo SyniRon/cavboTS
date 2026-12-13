@@ -91,7 +91,10 @@ async function postNotice(
 		const channel = await interaction.client.channels.fetch(
 			interaction.channelId,
 		);
-		if (!channel?.isSendable()) return "no_access";
+		if (!channel?.isSendable()) {
+			log.warn("warn_notice_refused", { warning_id: warning.id });
+			return "no_access";
+		}
 		return await channel.send({
 			embeds: [
 				new EmbedBuilder()
@@ -116,7 +119,9 @@ async function postNotice(
 			err instanceof DiscordAPIError &&
 			(err.code === RESTJSONErrorCodes.MissingAccess ||
 				err.code === RESTJSONErrorCodes.MissingPermissions);
-		log.error("warn_notice_failed", { warning_id: warning.id, err });
+		// No access is the server's choice, not a fault.
+		if (noAccess) log.warn("warn_notice_refused", { warning_id: warning.id });
+		else log.error("warn_notice_failed", { warning_id: warning.id, err });
 		return noAccess ? "no_access" : "failed";
 	}
 }
@@ -209,6 +214,9 @@ async function markNoticeRemoved(interaction: ButtonInteraction) {
 		? description
 		: `~~${description}~~`;
 	try {
+		// Message.edit needs its channel cached, and an archived thread isn't.
+		// mayRemove's fetch has cached it already, so this sends no request.
+		await interaction.client.channels.fetch(interaction.channelId);
 		await interaction.message.edit({
 			...(notice && {
 				embeds: [

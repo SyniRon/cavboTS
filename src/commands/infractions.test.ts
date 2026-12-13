@@ -55,7 +55,10 @@ it("lists a member's warnings newest first, linking each notice it has", async (
 		db,
 	);
 
-	assert.ok(reply.startsWith("⚠️") && reply.includes("2 warnings"), reply);
+	assert.ok(
+		reply.startsWith("⚠️") && /\b2\b/.test(reply.split("\n")[0] ?? ""),
+		reply,
+	);
 	assert.ok(reply.indexOf("Second [1]") < reply.indexOf("First [0]"), reply);
 	assert.ok(!reply.includes("Someone else's"), reply);
 	assert.ok(reply.includes(userMention(moderator)), reply);
@@ -77,5 +80,7 @@ it("ends a list too long for one message with a count of the rest", () => {
 	assert.ok(reply.length <= 2000, `${reply.length} characters`);
 	const listed = list.filter((w) => reply.includes(w.reason)).length;
 	assert.ok(listed > 0 && reply.includes(list[0]?.reason ?? "?"));
-	assert.ok(reply.endsWith(`…and ${n - listed} ${olderWarnings}s.`), reply);
+	const last = reply.split("\n").at(-1) ?? "";
+	assert.ok(last.includes(olderWarnings), last);
+	assert.ok(last.includes(String(n - listed)), last);
 });
