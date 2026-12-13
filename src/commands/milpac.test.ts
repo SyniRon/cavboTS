@@ -45,7 +45,11 @@ const wire = {
 };
 
 function embedOf(overrides: Partial<typeof wire> = {}) {
-	const reply = milpacReply(Milpac.assert({ ...wire, ...overrides }), now);
+	const reply = milpacReply(
+		Milpac.assert({ ...wire, ...overrides }),
+		now,
+		"111",
+	);
 	const embed = reply.embeds?.[0];
 	assert.ok(embed);
 	return {
@@ -63,13 +67,20 @@ function record(recordDate: string, recordDetails: string, recordType = "") {
 }
 
 describe("milpac", () => {
+	it("names the member who has no milpac, without pinging them", () => {
+		const reply = milpacReply("not_found", now, "111");
+
+		assert.equal(reply.content, milpacNotFound("111"));
+		assert.match(reply.content, /^❌ <@111> /);
+		assert.deepEqual(reply.allowedMentions, { parse: [] });
+	});
+
 	for (const [miss, want] of [
-		["not_found", milpacNotFound],
 		["failed", lookupFailed],
 		["unreadable", milpacUnreadable],
 	] as const) {
 		it(`answers a ${miss} lookup with its own text`, () => {
-			assert.deepEqual(milpacReply(miss, now), { content: want });
+			assert.deepEqual(milpacReply(miss, now, "111"), { content: want });
 		});
 	}
 
