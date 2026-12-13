@@ -24,7 +24,7 @@ describe("gamertag_search", () => {
 		const reply = gamertagReply(
 			found("https://7cav.us/data/roster_uniforms/0/456.jpg"),
 			"SpecOps",
-		);
+		).content;
 
 		assert.match(reply, /^✅ /);
 		assert.match(reply, /SpecOps/);
@@ -34,7 +34,10 @@ describe("gamertag_search", () => {
 	});
 
 	it("names the trooper without a link when the uniform URL names no milpac", () => {
-		const reply = gamertagReply(found("https://7cav.us/x.png"), "SpecOps");
+		const reply = gamertagReply(
+			found("https://7cav.us/x.png"),
+			"SpecOps",
+		).content;
 
 		assert.match(reply, /^✅ /);
 		assert.ok(reply.includes("SPC Spec.Ops"));
@@ -42,11 +45,18 @@ describe("gamertag_search", () => {
 	});
 
 	it("names the gamertag no trooper has, its markdown shown as typed", () => {
-		const reply = gamertagReply("not_found", "x_Tag_x");
+		const reply = gamertagReply("not_found", "x_Tag_x").content;
 
 		assert.equal(reply, gamertagNotFound("x_Tag_x"));
 		assert.match(reply, /^❌ /);
 		assert.ok(reply.includes(String.raw`x\_Tag\_x`));
+	});
+
+	it("repeats a typed mention without pinging anyone", () => {
+		const reply = gamertagReply("not_found", "@everyone");
+
+		assert.ok(reply.content.includes("@everyone"));
+		assert.deepEqual(reply.allowedMentions, { parse: [] });
 	});
 
 	for (const [miss, want] of [
@@ -54,7 +64,7 @@ describe("gamertag_search", () => {
 		["unreadable", milpacUnreadable],
 	] as const) {
 		it(`answers a ${miss} lookup with its own text`, () => {
-			assert.equal(gamertagReply(miss, "SpecOps"), want);
+			assert.equal(gamertagReply(miss, "SpecOps").content, want);
 		});
 	}
 });

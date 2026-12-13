@@ -14,8 +14,7 @@ const shown = (gamertag: string) => `**${escapeMarkdown(gamertag)}**`;
 export const gamertagNotFound = (gamertag: string) =>
 	`❌ No trooper has the gamertag ${shown(gamertag)}. Check the spelling and try again.`;
 
-// The reply to /gamertag_search for what the lookup of `gamertag` found.
-export function gamertagReply(lookup: Milpac | LookupMiss, gamertag: string) {
+function replyText(lookup: Milpac | LookupMiss, gamertag: string) {
 	if (lookup === "not_found") return gamertagNotFound(gamertag);
 	if (typeof lookup === "string") return failureReplies[lookup];
 	const trooper = escapeMarkdown(
@@ -24,6 +23,16 @@ export function gamertagReply(lookup: Milpac | LookupMiss, gamertag: string) {
 	const url = profileUrl(lookup);
 	return `✅ Found user for gamertag ${shown(gamertag)}: ${url ? `[${trooper}](${url})` : trooper}`;
 }
+
+// The reply to /gamertag_search for what the lookup of `gamertag` found.
+export const gamertagReply = (
+	lookup: Milpac | LookupMiss,
+	gamertag: string,
+) => ({
+	content: replyText(lookup, gamertag),
+	// The reply repeats member input, which must not ping anyone.
+	allowedMentions: { parse: [] },
+});
 
 export default {
 	data: new SlashCommandBuilder()
@@ -40,10 +49,6 @@ export default {
 		await interaction.deferReply();
 		const gamertag = interaction.options.getString("gamertag", true);
 		const lookup = await getMilpacByGamertag(gamertag);
-		await interaction.editReply({
-			content: gamertagReply(lookup, gamertag),
-			// The reply repeats member input, which must not ping anyone.
-			allowedMentions: { parse: [] },
-		});
+		await interaction.editReply(gamertagReply(lookup, gamertag));
 	},
 } satisfies Command;
