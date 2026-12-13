@@ -1,0 +1,197 @@
+import {
+	Accordion,
+	Button,
+	CheckIcon,
+	ColorSwatch,
+	Group,
+	MultiSelect,
+	Pill,
+} from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import {
+	useMutation,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { useState } from "react";
+import type { Refusal } from "../../src/immuneRoles.ts";
+import { saveImmuneRoles, settingsQuery } from "./api.ts";
+import { Block, Note, PageTitle } from "./console.tsx";
+
+const refusals: Record<Refusal, string> = {
+	stale:
+		"Someone saved the immune roles after you opened this page, so your changes were not saved. Their save is at the top of the change log. Your roles are still in the picker. Save again to keep them.",
+	ineligible: "One of those roles cannot be an immune role. Choose again.",
+	unchanged: "Those are already the immune roles, so nothing was saved.",
+};
+
+// Why a stored role can't be chosen again.
+const reasons = {
+	deleted: "not in the server",
+	managed: "managed by an integration",
+};
+
+const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+// A time as the regiment writes it, in Zulu (GLOSSARY.md).
+const zulu = (at: Date) =>
+	`${at.getUTCDate()} ${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
+
+const Dot = ({ colour }: { colour: string | null | undefined }) => (
+	<ColorSwatch
+		color={colour ?? "var(--line-hi)"}
+		size={10}
+		withShadow={false}
+	/>
+);
+
+export function Settings() {
+	const { data } = useSuspenseQuery(settingsQuery);
+	const queryClient = useQueryClient();
+	// The roles in the picker, once the admin changes them.
+	const [picked, setPicked] = useState<string[]>();
+	const [refusal, setRefusal] = useState<Refusal>();
+	const value = picked ?? data.immune;
+	const roles = new Map(
+		[...data.choices, ...data.unavailable].map((r) => [r.id, r]),
+	);
+	const nameOf = (id: string) => roles.get(id)?.name ?? id;
+	const notes = new Map(data.unavailable.map((r) => [r.id, reasons[r.reason]]));
+
+	const save = useMutation({
+		mutationFn: saveImmuneRoles,
+		throwOnError: true,
+		onSuccess: async (result, { roleIds }) => {
+			// A stale save keeps the picker, and the page takes the version
+			// now stored, so saving again goes through.
+			await queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey });
+			if ("refused" in result) return setRefusal(result.refused);
+			setRefusal(undefined);
+			setPicked(undefined);
+			notifications.show({
+				color: "green",
+				title: "Saved.",
+				message: roleIds.length
+					? `Immune roles now: ${roleIds.map(nameOf).join(", ")}`
+					: "No immune roles now.",
+			});
+		},
+	});
+
+	return (
+		<>
+			<PageTitle
+				title="Settings"
+				desc="The settings here apply to the whole server."
+			/>
+			<div className="two">
+				<form
+					onSubmit={(e) => {
+						e.preventDefault();
+						save.mutate({ version: data.version, roleIds: value });
+					}}
+				>
+					<Block
+						title="Warnings"
+						footer={
+							<Button type="submit" variant="filled" disabled={save.isPending}>
+								Save
+							</Button>
+						}
+					>
+						{refusal && (
+							<div className="block-row">
+								<Note tone="red">{refusals[refusal]}</Note>
+							</div>
+						)}
+						<div className="block-row">
+							<MultiSelect
+								label="Immune roles"
+								description="/warn refuses members holding one of these roles. Bots and server admins are always immune."
+								inputWrapperOrder={["label", "input", "description"]}
+								data={data.choices.map((r) => ({ value: r.id, label: r.name }))}
+								value={value}
+								onChange={setPicked}
+								searchable
+								selectFirstOptionOnChange
+								nothingFoundMessage="No match."
+								maxDropdownHeight={330}
+								renderOption={({ option, checked }) => (
+									<Group gap={8} wrap="nowrap" w="100%">
+										<Dot colour={roles.get(option.value)?.colour} />
+										{option.label}
+										{checked && <CheckIcon size={12} className="check" />}
+									</Group>
+								)}
+								renderPill={({ value: id = "", onRemove }) => {
+									const note = notes.get(id);
+									return (
+										<Pill
+											withRemoveButton
+											onRemove={onRemove}
+											removeButtonProps={{
+												"aria-label": `Remove ${nameOf(id)} from the immune roles`,
+											}}
+										>
+											<Group gap={6} wrap="nowrap">
+												<Dot colour={roles.get(id)?.colour} />
+												{nameOf(id)}
+												{note && <span className="off">{note}</span>}
+											</Group>
+										</Pill>
+									);
+								}}
+							/>
+						</div>
+					</Block>
+				</form>
+				<Block title="Change log">
+					{data.changes.length ? (
+						<Accordion
+							// A new save remounts it, so the newest entry opens.
+							key={data.changes[0]?.id}
+							multiple
+							chevronPosition="left"
+							className="changes"
+							defaultValue={data.changes.slice(0, 1).map((c) => String(c.id))}
+						>
+							{data.changes.map((c) => {
+								const added = c.after.filter((n) => !c.before.includes(n));
+								const removed = c.before.filter((n) => !c.after.includes(n));
+								return (
+									<Accordion.Item key={c.id} value={String(c.id)}>
+										<Accordion.Control>
+											<span className="who">{c.by}</span>
+											<time dateTime={c.at}>{zulu(new Date(c.at))}</time>
+										</Accordion.Control>
+										<Accordion.Panel>
+											{added.length || removed.length ? (
+												<dl className="diff">
+													<dt>immune roles</dt>
+													<dd>
+														{added.map((n) => (
+															<ins key={n}>+ {n}</ins>
+														))}
+														{removed.map((n) => (
+															<del key={n}>{n}</del>
+														))}
+													</dd>
+												</dl>
+											) : (
+												<span className="off">No field changed.</span>
+											)}
+										</Accordion.Panel>
+									</Accordion.Item>
+								);
+							})}
+						</Accordion>
+					) : (
+						<div className="block-row">
+							No changes made through the panel yet.
+						</div>
+					)}
+				</Block>
+			</div>
+		</>
+	);
+}

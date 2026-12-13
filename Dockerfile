@@ -5,6 +5,17 @@ RUN npm install --global pnpm
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
+# The panel's client, built here so its packages, all dev dependencies, stay
+# out of the image.
+FROM node:26-alpine AS web
+WORKDIR /app
+RUN npm install --global pnpm
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY vite.config.ts ./
+COPY web ./web
+RUN pnpm build
+
 FROM node:26-alpine
 WORKDIR /app
 # The release tag, which the panel shows.
@@ -13,5 +24,6 @@ ENV NODE_ENV=production VERSION=$VERSION
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+COPY --from=web /app/web/dist ./web/dist
 USER node
 CMD ["node", "src/index.ts"]

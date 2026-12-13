@@ -1,0 +1,379 @@
+/* The forum parts Mantine has no theme setting for. The tokens, the buttons
+   and the blocks are 7cav.us as it renders, read from its stylesheet on
+   2026-09-17. --line-strong is the panel's own token: AA wants a field's
+   edge at 3:1, and it is 3.02:1 or more on every surface. */
+
+/* Roboto, the forum's body face, from the panel's own origin. One
+   variable-weight latin file (Roboto v51, Apache 2.0). */
+@font-face {
+	font-family: "Roboto";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("./assets/roboto-latin.woff2") format("woff2");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+	--bg: #121212;
+	--surface: #171717;
+	--surface-2: #1b1b1b;
+	--surface-3: #212121;
+	--line: #2b2b2b;
+	--line-2: #353535;
+	--line-hi: #4d4d4d;
+	--line-strong: #6b6b6b;
+	--text: #a1a1a1;
+	--text-hi: #f1f1f1;
+	--text-mute: #8d8d8d;
+	--gold: #ebc729;
+	--gold-hi: #edcd40;
+	--gold-lo: #e5bf15;
+	--gold-tint: rgba(235, 199, 41, 0.1);
+	--btn: #2e2e2e;
+	--btn-edge-d: #212121;
+	--btn-edge-l: #3b3b3b;
+	--danger-hi: #c84448;
+	--ok: #509652;
+}
+
+body {
+	background:
+		var(--bg) url("./assets/page-bg2-c1.png") no-repeat top center / 100% auto
+		fixed;
+}
+
+/* A link keeps its underline at rest: gold is 1.57:1 against body text, so
+   AA wants more than colour to pick a link out. */
+a {
+	color: var(--gold);
+}
+a:hover {
+	color: var(--gold-hi);
+}
+.mantine-Anchor-root {
+	text-decoration: underline;
+}
+
+/* Buttons, as the forum draws them. Under the pointer a button keeps its
+   bevel and turns to a gold label on the gold tint. */
+.mantine-Button-root {
+	height: auto;
+	padding: 8px 10px;
+	font-weight: 400;
+	line-height: 1.4;
+	border: 1px solid;
+}
+.mantine-Button-root[data-variant="default"] {
+	color: #fff;
+	background: var(--btn);
+	border-color: var(--btn-edge-d) var(--btn-edge-l) var(--btn-edge-l)
+		var(--btn-edge-d);
+}
+.mantine-Button-root[data-variant="filled"] {
+	color: #000;
+	background: var(--gold);
+	border-color: var(--gold-lo) var(--gold-hi) var(--gold-hi) var(--gold-lo);
+}
+.mantine-Button-root:disabled {
+	opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.mantine-Button-root {
+		transition:
+			background-color 0.15s,
+			border-color 0.15s,
+			color 0.15s;
+	}
+}
+.mantine-Button-root:not(:disabled):hover {
+	color: var(--gold);
+	background: var(--gold-tint);
+}
+
+/* Blocks, as the forum draws them. */
+.block {
+	margin-bottom: 12px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 3px;
+}
+.block-header {
+	padding: 12px 14px;
+	font-size: 18px;
+	color: var(--text-hi);
+	background: var(--surface-2);
+	border-bottom: 2px solid var(--gold);
+	box-shadow: inset 0 1px 0 0 var(--line-hi);
+	border-radius: 2px 2px 0 0;
+}
+.block-row {
+	padding: 12px 14px;
+}
+.block-row + .block-row {
+	border-top: 1px solid var(--line);
+}
+.submit-row {
+	padding: 12px 14px;
+	background: rgba(23, 23, 23, 0.9);
+	border-top: 1px solid var(--line-2);
+	border-radius: 0 0 2px 2px;
+}
+.block > .submit-row:first-child {
+	border-top: 0;
+}
+
+/* A note's stripe gives its tone. */
+.note {
+	margin-bottom: 12px;
+	padding: 12px 14px;
+	color: var(--text-hi);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--danger-hi);
+}
+.block-row > .note {
+	margin-bottom: 0;
+}
+.note .mantine-Alert-message {
+	color: var(--text-hi);
+	font-size: 15px;
+}
+.note[data-tone="gray"] {
+	border-left-color: var(--line-strong);
+}
+.note[data-tone="green"] {
+	border-left-color: var(--ok);
+}
+
+.mantine-Notification-root {
+	background: var(--surface-2);
+	border: 1px solid var(--line-2);
+}
+.mantine-Notification-title {
+	color: var(--text-hi);
+}
+
+/* Fields: body text on the field, a gold ring and a step up on focus. */
+.field-label {
+	margin-bottom: 6px;
+	color: var(--text-hi);
+	font-weight: 500;
+}
+.field-hint {
+	margin-top: 6px;
+	font-size: 13px;
+	color: var(--text-mute);
+}
+.field {
+	color: var(--text-hi);
+}
+.field:focus-within {
+	border-color: var(--gold);
+	background: var(--surface-3);
+	outline: 2px solid var(--gold);
+	outline-offset: 1px;
+}
+.mantine-Pill-root {
+	color: var(--text-hi);
+	background: var(--btn);
+	border: 1px solid var(--line-2);
+	border-radius: 3px;
+	font-size: 14px;
+}
+.dropdown {
+	background: var(--surface-2);
+	border-color: var(--line-strong);
+}
+.option {
+	color: var(--text-hi);
+}
+.option:hover,
+.option[data-combobox-selected] {
+	color: var(--text-hi);
+	background: var(--surface-3);
+}
+/* The row Enter would choose. Focus stays in the field, so the row draws
+   the ring itself. */
+.option[data-combobox-selected] {
+	box-shadow: inset 0 0 0 2px var(--gold);
+}
+.check {
+	margin-left: auto;
+	color: var(--gold);
+	flex: none;
+}
+.off {
+	color: var(--text-mute);
+	font-size: 12px;
+}
+
+/* The rail, and the top bar under 48em. */
+.rail {
+	background: var(--surface);
+	border-right: 1px solid var(--line);
+}
+.topbar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 0 16px;
+	background: var(--surface);
+	border-bottom: 1px solid var(--line);
+}
+.mark img {
+	display: block;
+	width: auto;
+	height: 26px;
+}
+.topbar .mark img {
+	height: 20px;
+}
+.rail-mark {
+	padding: 20px 18px 18px;
+	border-bottom: 1px solid var(--line);
+}
+.rail-nav {
+	padding: 10px 0;
+}
+.rail-nav .mantine-NavLink-root {
+	padding: 10px 18px 10px 15px;
+	color: var(--text-hi);
+	border-left: 3px solid transparent;
+}
+.rail-nav .mantine-NavLink-root:hover {
+	background: var(--surface-3);
+}
+.rail-nav .mantine-NavLink-root[data-active] {
+	color: var(--text-hi);
+	background: var(--surface-3);
+	border-left-color: var(--gold);
+	font-weight: 500;
+}
+.rail-nav .mantine-NavLink-root:focus-visible {
+	outline-offset: -2px;
+}
+.rail-grow {
+	flex: 1;
+}
+.rail-me {
+	padding: 16px 18px;
+	border-top: 1px solid var(--line);
+}
+.rail-name {
+	margin-bottom: 10px;
+	color: var(--text-hi);
+	font-weight: 500;
+}
+.rail-foot {
+	padding: 16px 18px;
+	border-top: 1px solid var(--line);
+	font-size: 13px;
+}
+.rail-ver {
+	padding: 0 18px 16px;
+	font-size: 11px;
+	color: var(--text-mute);
+}
+
+.body {
+	max-width: 1300px;
+	padding: 10px 32px 48px;
+}
+.title {
+	margin: 18px 0 4px;
+	font-size: 22px;
+	color: var(--text-hi);
+}
+.desc {
+	margin: 0 0 12px;
+	font-size: 13px;
+	color: var(--text-mute);
+}
+.narrow {
+	max-width: 720px;
+}
+.two {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 0 12px;
+	align-items: start;
+}
+
+/* The change log, newest first, the newest open. */
+.changes .mantine-Accordion-item {
+	border-bottom: 1px solid var(--line);
+}
+.changes .mantine-Accordion-item:last-child {
+	border-bottom: 0;
+}
+.changes .mantine-Accordion-control {
+	padding: 0 14px;
+}
+.changes .mantine-Accordion-control:hover {
+	background: var(--surface-2);
+}
+.changes .mantine-Accordion-label {
+	display: flex;
+	gap: 10px;
+	align-items: baseline;
+	padding: 10px 0;
+}
+.changes .mantine-Accordion-content {
+	padding: 0 14px 12px 44px;
+}
+.who {
+	color: var(--text-hi);
+	font-weight: 500;
+}
+.changes time {
+	margin-left: auto;
+	font-size: 13px;
+	color: var(--text-mute);
+}
+.diff {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	gap: 4px 8px;
+	margin: 0;
+	font-size: 14px;
+}
+.diff dt {
+	color: var(--text-mute);
+}
+.diff dd {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	margin: 0;
+	color: var(--text-hi);
+	overflow-wrap: anywhere;
+}
+.diff ins {
+	color: #7fc281;
+	text-decoration: none;
+}
+.diff del {
+	color: #e07a7d;
+	text-decoration-color: rgba(224, 122, 125, 0.5);
+}
+
+@media (max-width: 767px) {
+	.two {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.body {
+		padding: 10px 16px 40px;
+	}
+	.diff {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* A field's text at 16px, so a phone doesn't zoom in on a tap. */
+@media (max-width: 568px) {
+	.field {
+		font-size: 16px;
+	}
+}

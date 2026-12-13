@@ -11,12 +11,14 @@ A Discord bot for the 7th Cavalry Gaming Regiment, in TypeScript on discord.js 1
 ```bash
 .github/scripts/gate.sh   # the CI gate (see "CI gate" below)
 pnpm dev                  # run locally with .env, restarts on save
+pnpm dev:web              # the panel's client with reload on save, beside pnpm dev
+pnpm build                # build the panel's client into web/dist
 pnpm check                # tsc and Biome
 pnpm test                 # node --test, *.test.ts next to the code
 pnpm fix                  # Biome format and safe fixes
 ```
 
-Node 26 runs the `.ts` files directly (type stripping). There is no build step. Use only erasable syntax (no enums, namespaces or parameter properties), and write relative imports with the `.ts` extension.
+Node 26 runs the bot's `.ts` files directly (type stripping), with no build step. Only the panel's client in `web/` builds, with Vite. Use only erasable syntax (no enums, namespaces or parameter properties), and write relative imports with the `.ts` extension.
 
 ## Required environment variables
 
@@ -27,6 +29,7 @@ Node 26 runs the `.ts` files directly (type stripping). There is no build step. 
 - `src/commands/index.ts` is the command list and `src/events/index.ts` the event list. A new command or event is one file, then one line in its list. `ping.ts` and `ready.ts` are the examples. The README has the steps.
 - `src/events/ready.ts` makes the guild's commands match the list on login, in one bulk overwrite.
 - `src/db/` is the bot's Postgres, through Drizzle. The schema is TypeScript in `src/db/schema.ts`, and `pnpm db:generate` writes its migrations. The bot applies them before it logs in. The Go bot's tables are not ported: each feature port adds its own tables to the `bot` schema.
+- The panel (ADR 0012) is a React client in `web/`, with Mantine themed to the forum's look, TanStack Router and React Query. `src/panel/server.ts` serves its build, the sign-in redirects under `/auth`, and a JSON API under `/api`. The client takes the API's types from the server's routes through `hono/client`, so a route change that breaks the client fails `pnpm check`.
 - `src/commands/dispatch.ts` runs each slash command, called from `src/events/interactionCreate.ts`. It writes the log lines and the error reply for every command, so a command file holds only its own work.
 
 ## Conventions worth knowing

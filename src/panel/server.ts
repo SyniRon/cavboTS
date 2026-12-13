@@ -1,21 +1,20 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join } from "node:path";
+import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
-import { type Context, Hono } from "hono";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { type } from "arktype";
+import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
-import { etag } from "hono/etag";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
 import type { PanelConfig } from "../env.ts";
 import {
 	immuneRoleChanges,
-	type Refusal,
 	readImmuneRoles,
 	saveImmuneRoles,
 } from "../immuneRoles.ts";
@@ -31,21 +30,19 @@ import {
 	sessionCookie,
 	signinCookie,
 } from "./auth.ts";
-import {
-	type Cause,
-	causes,
-	errorPage,
-	type Frame,
-	type Html,
-	layout,
-	noAccessPage,
-	type Role,
-	settingsPage,
-	signinPage,
-	type Way,
-} from "./pages.ts";
 
 // The panel (GLOSSARY.md): the bot's web UI, served from the bot's process.
+// The bot serves the client that web/ builds, a JSON API under /api, and
+// the sign-in's redirects under /auth.
+
+// A guild role as the panel reads it from discord.js, @everyone left out.
+export type Role = {
+	id: string;
+	name: string;
+	color: number;
+	position: number;
+	managed: boolean;
+};
 
 export type PanelDeps = {
 	config: PanelConfig;
@@ -55,123 +52,60 @@ export type PanelDeps = {
 	version: string;
 	fetch?: typeof fetch;
 	now?: () => number;
+	// The client's build. Tests pass their own.
+	webDir?: string;
 };
+
+// Why the sign-in page shows: a session that ended, or a sign-in that
+// didn't finish. The client words each one.
+export type Cause =
+	| "expired"
+	| "refused"
+	| "signed-out"
+	| "unfinished"
+	| "not-started"
+	| "too-slow"
+	| "mismatch"
+	| "no-code"
+	| "forum"
+	| "fault";
 
 type PanelEnv = { Variables: { session: Session } };
-type PanelContext = Context<PanelEnv>;
 
-const settingsPath = "/settings";
-// The largest form, the Settings page's, is far smaller.
 const maxBody = 1 << 20;
+const webDist = join(import.meta.dirname, "../../web/dist");
 
-const contentTypes: Record<string, string> = {
-	".css": "text/css; charset=utf-8",
-	".js": "text/javascript; charset=utf-8",
-	".png": "image/png",
-	".woff2": "font/woff2",
+const SaveBody = type({ version: "number.integer >= 0", roleIds: "string[]" });
+
+const colourOf = (role: Role) =>
+	role.color ? `#${role.color.toString(16).padStart(6, "0")}` : null;
+
+const signinUrl = (cause?: Cause, next = "") => {
+	const q = new URLSearchParams();
+	if (cause) q.set("cause", cause);
+	if (next && next !== "/") q.set("next", next);
+	return q.size ? `/signin?${q}` : "/signin";
 };
 
-// Read once, so a missing file stops the bot at startup. The ETag lets a
-// browser keep its copy until a release changes the file.
-const staticDir = join(import.meta.dirname, "static");
-const staticFiles = new Map(
-	[
-		"panel.css",
-		"panel.js",
-		"roboto-latin.woff2",
-		"logo-m.png",
-		"page-bg2-c1.png",
-		"icon-16.png",
-		"icon-32.png",
-		"icon-48.png",
-	].map((name) => {
-		const body = readFileSync(join(staticDir, name));
-		const hash = createHash("sha256").update(body).digest("base64url");
-		return [
-			name,
-			{
-				body: new Uint8Array(body),
-				type: contentTypes[extname(name)] ?? "",
-				etag: `"${hash.slice(0, 22)}"`,
-			},
-		];
-	}),
-);
+type Sessions = ReturnType<typeof createSessions>;
+type Forum = ReturnType<typeof forumClient>;
 
-// A GET's own address, for its sign-in to come back to. Any other request
-// asks for no page. Read from the URL as sent, since Hono's path is decoded.
-function askedFor(c: Context) {
-	if (c.req.method !== "GET" && c.req.method !== "HEAD") return "";
-	const { pathname, search } = new URL(c.req.url);
-	return pathname + search;
-}
-
-export function panelApp(deps: PanelDeps) {
+// The JSON API the client calls, mounted at /api.
+function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 	const { config, db } = deps;
-	const now = deps.now ?? Date.now;
-	const sessions = createSessions(now);
-	const forum = forumClient(config, deps.fetch ?? fetch);
 	const forumUrl = new URL(config.authorizeUrl).origin;
 
-	const frame = (session?: Session, page?: Frame["page"]): Frame => ({
-		user: session && {
-			username: session.user.username,
-			admin: session.admin,
-		},
-		page,
-		forumUrl,
-		version: deps.version,
-	});
-
-	function send(c: Context, status: ContentfulStatusCode, page: Html) {
-		c.header("X-Frame-Options", "DENY");
-		return c.html(page, status);
-	}
-
-	const signinUrl = (cause?: Cause, next = "") => {
-		const q = new URLSearchParams();
-		if (cause) q.set("cause", cause);
-		if (next && next !== "/") q.set("next", next);
-		return q.size ? `/signin?${q}` : "/signin";
-	};
-
-	const errorAt = (
-		c: Context,
-		status: ContentfulStatusCode,
-		session: Session | undefined,
-		failure: string,
-		title: string,
-		message: string,
-		way: Way,
-		address?: string,
-	) =>
-		send(
-			c,
-			status,
-			layout(
-				frame(session),
-				title,
-				errorPage(failure, title, message, way, address),
-			),
-		);
-
-	const forumUnavailable = "The forum did not answer";
-
-	const endedSession = (c: Context, cause?: Cause) => {
-		deleteCookie(c, sessionCookie, cookieOptions);
-		return c.redirect(signinUrl(cause, askedFor(c)), 303);
-	};
-
-	// The gate of every signed-in page: a live session, and a group check
-	// that passes on this request. The check decides what the session opens
-	// but never ends it.
+	// The gate of every API call but /frame: a live session, and a group
+	// check that passes on this request. The check decides what the session
+	// opens but never ends it. A 401 tells the client to sign in again.
 	const withSession = createMiddleware<PanelEnv>(async (c, next) => {
 		const id = getCookie(c, sessionCookie, cookieOptions.prefix);
 		const found = id ? sessions.get(id) : undefined;
-		if (!id || !found) return endedSession(c);
+		if (!id || !found) return c.json({}, 401);
 		if (found === "expired") {
 			log.info("panel_session_ended", { reason: "expired" });
-			return endedSession(c, "expired");
+			deleteCookie(c, sessionCookie, cookieOptions);
+			return c.json({ cause: "expired" satisfies Cause }, 401);
 		}
 		const check = await forum.groupCheck(found.accessToken);
 		if (check.outcome === "unavailable") {
@@ -179,16 +113,7 @@ export function panelApp(deps: PanelDeps) {
 				username: found.user.username,
 				err: check.err,
 			});
-			return errorAt(
-				c,
-				502,
-				found,
-				"forum",
-				forumUnavailable,
-				"Cavbot2 could not reach the forum. Nothing changed and you are still signed in.",
-				{ retry: returnPath(askedFor(c)) },
-				"/",
-			);
+			return c.json({}, 502);
 		}
 		if (check.outcome !== "passed") {
 			sessions.end(id);
@@ -197,7 +122,8 @@ export function panelApp(deps: PanelDeps) {
 				username: found.user.username,
 				forum_user_id: found.user.user_id,
 			});
-			return endedSession(c, check.outcome);
+			deleteCookie(c, sessionCookie, cookieOptions);
+			return c.json({ cause: check.outcome satisfies Cause }, 401);
 		}
 		found.user = check.user;
 		found.admin = isAdmin(check.user, config.adminGroupIds);
@@ -205,126 +131,140 @@ export function panelApp(deps: PanelDeps) {
 		await next();
 	});
 
-	// Pages and saves for panel admins alone. Anyone else gets the no-access
-	// page, and the request does nothing.
+	// Calls for panel admins alone. Anyone else gets a 403, and the call does
+	// nothing.
 	const adminOnly = createMiddleware<PanelEnv>(async (c, next) => {
 		const { session } = c.var;
 		if (session.admin) return next();
-		if (c.req.method === "POST")
+		if (c.req.method !== "GET")
 			log.info("panel_save_refused", {
 				path: c.req.path,
 				username: session.user.username,
 				forum_user_id: session.user.user_id,
 			});
-		return send(
-			c,
-			403,
-			layout(frame(session), "No access", noAccessPage(settingsPath)),
-		);
+		return c.json({}, 403);
 	});
 
-	// The roles a save may add: live and not managed.
-	const eligibleOf = (roles: Role[]) =>
-		new Set(roles.filter((r) => !r.managed).map((r) => r.id));
-
-	async function renderSettings(
-		c: PanelContext,
-		status: ContentfulStatusCode,
-		roles: Role[],
-		shown: {
-			// The version a save left the roles at, for its note.
-			savedVersion?: number;
-			refusal?: Refusal;
-			address?: string;
-			// A refused save's form, as posted.
-			version?: number;
-			selected?: readonly string[];
-		},
-	) {
+	// The Settings page as the client shows it. A stored role that is no
+	// longer eligible stays until someone removes it, so it comes with why.
+	async function settingsView(roles: Role[]) {
 		const [stored, changes] = await Promise.all([
 			readImmuneRoles(db),
 			immuneRoleChanges(db),
 		]);
-		return send(
-			c,
-			status,
-			layout(
-				frame(c.var.session, "settings"),
-				"Settings",
-				settingsPage({
-					roles,
-					version: shown.version ?? stored.version,
-					stored: stored.roleIds,
-					selected: shown.selected ?? stored.roleIds,
-					changes,
-					// The note shows only while the roles stand as that save left them.
-					saved: !!shown.savedVersion && shown.savedVersion === stored.version,
-					refusal: shown.refusal,
-					address: shown.address,
-				}),
-			),
-		);
+		const byId = new Map(roles.map((r) => [r.id, r]));
+		const names = (value: unknown) =>
+			(Array.isArray(value) ? value.map(String) : []).map(
+				(id) => byId.get(id)?.name ?? id,
+			);
+		return {
+			version: stored.version,
+			immune: stored.roleIds,
+			// Highest first, as Discord lists them.
+			choices: roles
+				.filter((r) => !r.managed)
+				.toSorted((a, b) => b.position - a.position)
+				.map((r) => ({ id: r.id, name: r.name, colour: colourOf(r) })),
+			unavailable: stored.roleIds.flatMap((id) => {
+				const role = byId.get(id);
+				if (role && !role.managed) return [];
+				return [
+					{
+						id,
+						name: role?.name ?? id,
+						colour: role ? colourOf(role) : null,
+						reason: role ? ("managed" as const) : ("deleted" as const),
+					},
+				];
+			}),
+			changes: changes.map((c) => ({
+				id: c.id,
+				by: c.forumUsername,
+				at: c.at.toISOString(),
+				before: names(c.diff.immune_roles?.before),
+				after: names(c.diff.immune_roles?.after),
+			})),
+		};
 	}
 
-	// A save answered here names the Settings page as its address.
-	const noGuildData = (c: PanelContext) =>
-		errorAt(
-			c,
-			503,
-			c.var.session,
-			"no-guild-data",
-			"Discord hasn't sent the server's roles yet",
-			"Cavbot2 is still connecting to Discord. Nothing changed. Try again in a moment.",
-			{ retry: settingsPath },
-			c.req.method === "POST" ? settingsPath : undefined,
-		);
+	return (
+		new Hono<PanelEnv>()
+			// What every page's rail shows, signed in or not. A deploy reads the
+			// version here to see that the new release serves.
+			.get("/frame", (c) => c.json({ version: deps.version, forumUrl }))
+			.get("/session", withSession, (c) =>
+				c.json({
+					username: c.var.session.user.username,
+					admin: c.var.session.admin,
+				}),
+			)
+			.get("/settings", withSession, adminOnly, async (c) => {
+				const roles = deps.roles();
+				if (!roles) return c.json({}, 503);
+				return c.json(await settingsView(roles), 200);
+			})
+			.put(
+				"/immune-roles",
+				withSession,
+				adminOnly,
+				validator("json", (value, c) => {
+					const body = SaveBody(value);
+					return body instanceof type.errors ? c.json({}, 400) : body;
+				}),
+				async (c) => {
+					const roles = deps.roles();
+					if (!roles) return c.json({}, 503);
+					const posted = c.req.valid("json");
+					const { user } = c.var.session;
+					const by = {
+						forumUserId: user.user_id,
+						forumUsername: user.username,
+					};
+					// A save may add a live role that no integration manages.
+					const eligible = new Set(
+						roles.filter((r) => !r.managed).map((r) => r.id),
+					);
+					const result = await saveImmuneRoles(db, posted, eligible, by);
+					if ("refused" in result) {
+						log.info("panel_save_refused", {
+							form: "warnings",
+							refusal: result.refused,
+							username: by.forumUsername,
+							forum_user_id: by.forumUserId,
+						});
+						return c.json(
+							{ refused: result.refused },
+							result.refused === "stale" ? 409 : 422,
+						);
+					}
+					log.info("panel_immune_roles_saved", {
+						role_ids: posted.roleIds.join(","),
+						username: by.forumUsername,
+						forum_user_id: by.forumUserId,
+					});
+					return c.json({ saved: result.saved }, 200);
+				},
+			)
+	);
+}
 
-	// The callback's failures that leave the visitor signed out.
-	const callbackFailures = {
-		"signin-not-started": [
-			"This sign-in didn't start here",
-			"This browser has no sign-in in progress, so this one can't finish here.",
-		],
-		"signin-too-slow": [
-			"The sign-in took too long",
-			"A sign-in has five minutes to come back from the forum, so you are not signed in.",
-		],
-		"signin-mismatch": [
-			"The sign-in didn't match",
-			"The forum sent back a sign-in this browser didn't start, so you are not signed in.",
-		],
-		"signin-no-code": [
-			"The forum didn't finish the sign-in",
-			"The forum sent you back without signing you in, so you are not signed in.",
-		],
-	} as const;
+// What the client's typed calls read (web/src/api.ts).
+export type PanelApi = ReturnType<typeof panelApi>;
+
+export function panelApp(deps: PanelDeps) {
+	const { config } = deps;
+	const sessions = createSessions(deps.now ?? Date.now);
+	const forum = forumClient(config, deps.fetch ?? fetch);
 
 	const app = new Hono<PanelEnv>();
 
-	// The panel carries no form token, so it refuses any request another
-	// site made that would change something.
+	// The sign-in forms carry no token, so the panel refuses any form another
+	// site sent. A JSON call from another site needs CORS, which the panel
+	// never grants, and the session cookie is SameSite=Lax.
 	app.use(csrf({ origin: config.baseUrl }), bodyLimit({ maxSize: maxBody }));
 
-	app.get("/static/:name", etag(), (c) => {
-		const file = staticFiles.get(c.req.param("name"));
-		if (!file) return c.body(null, 404);
-		return c.body(file.body, 200, {
-			"Content-Type": file.type,
-			"Cache-Control": "no-cache",
-			ETag: file.etag,
-		});
-	});
-
-	app.get("/signin", (c) => {
-		const raw = c.req.query("cause");
-		const cause =
-			raw && Object.hasOwn(causes, raw) ? (raw as Cause) : undefined;
-		return send(
-			c,
-			200,
-			layout(frame(), "Sign in", signinPage(cause, c.req.query("next"))),
-		);
-	});
+	app.route("/api", panelApi(deps, sessions, forum));
+	app.all("/api/*", (c) => c.json({}, 404));
 
 	app.post("/auth/start", async (c) => {
 		const form = new URLSearchParams(await c.req.text());
@@ -343,62 +283,42 @@ export function panelApp(deps: PanelDeps) {
 	});
 
 	// The one GET that creates state. The state the pending sign-in holds
-	// defends it.
+	// defends it. Every way out but success lands on the sign-in page.
 	app.get("/auth/callback", async (c) => {
 		const id = getCookie(c, signinCookie, cookieOptions.prefix);
 		deleteCookie(c, signinCookie, cookieOptions);
-		const failed = (failure: keyof typeof callbackFailures, next?: string) => {
+		const back = (cause: Cause | undefined, next?: string) =>
+			c.redirect(signinUrl(cause, next), 303);
+		const unfinished = (failure: Cause, next?: string) => {
 			log.info("panel_signin_unfinished", { failure });
-			const [title, message] = callbackFailures[failure];
-			return send(
-				c,
-				400,
-				layout(
-					frame(),
-					title,
-					errorPage(failure, title, message, { signInAgain: next }),
-				),
-			);
+			return back(failure, next);
 		};
 		const forumDown = (next: string, err: unknown) => {
 			log.warn("panel_signin_forum_unavailable", { err });
-			return send(
-				c,
-				502,
-				layout(
-					frame(),
-					forumUnavailable,
-					errorPage(
-						"forum",
-						forumUnavailable,
-						"The forum did not answer while you were signing in, so you are not signed in. Sign in again takes you back to the forum.",
-						{ signInAgain: next === "/" ? undefined : next },
-					),
-				),
-			);
+			return back("forum", next);
 		};
 
-		if (!id) return failed("signin-not-started");
+		if (!id) return unfinished("not-started");
 		const pending = sessions.takePending(id);
-		if (!pending) return failed("signin-too-slow");
+		if (!pending) return unfinished("too-slow");
 		const state = c.req.query("state");
 		if (!state || state !== pending.state) {
 			log.warn("panel_signin_state_mismatch");
-			return failed("signin-mismatch", pending.next);
+			return back("mismatch", pending.next);
 		}
 		const error = c.req.query("error");
 		if (error) {
 			// Deny on the forum's consent page, or the forum refused.
 			log.info("panel_signin_unfinished", { forum_error: error });
-			return c.redirect(signinUrl("unfinished", pending.next), 303);
+			return back("unfinished", pending.next);
 		}
 		const code = c.req.query("code");
-		if (!code) return failed("signin-no-code", pending.next);
+		if (!code) return unfinished("no-code", pending.next);
 
 		const exchange = await forum.exchange(code, pending.verifier);
 		if ("refused" in exchange) {
 			log.warn("panel_signin_refused", { status: exchange.refused });
-			return c.redirect(signinUrl(undefined, pending.next), 303);
+			return back(undefined, pending.next);
 		}
 		if ("unavailable" in exchange)
 			return forumDown(pending.next, exchange.unavailable);
@@ -408,7 +328,7 @@ export function panelApp(deps: PanelDeps) {
 			return forumDown(pending.next, check.err);
 		if (check.outcome !== "passed") {
 			log.info("panel_signin_refused", { cause: check.outcome });
-			return c.redirect(signinUrl(check.outcome, pending.next), 303);
+			return back(check.outcome, pending.next);
 		}
 		const admin = isAdmin(check.user, config.adminGroupIds);
 		const sessionId = sessions.add({
@@ -443,85 +363,49 @@ export function panelApp(deps: PanelDeps) {
 		return c.redirect(signinUrl("signed-out"), 303);
 	});
 
-	app.get("/", withSession, (c) =>
-		c.var.session.admin
-			? c.redirect(settingsPath, 303)
-			: send(
-					c,
-					403,
-					layout(frame(c.var.session), "No access", noAccessPage("/")),
-				),
-	);
-
-	app.get(settingsPath, withSession, adminOnly, (c) => {
-		const roles = deps.roles();
-		if (!roles) return noGuildData(c);
-		const saved = c.req.query("version");
-		return renderSettings(c, 200, roles, {
-			savedVersion:
-				c.req.query("saved") === "warnings" && saved
-					? Number(saved)
-					: undefined,
-		});
-	});
-
-	app.post("/immune-roles", withSession, adminOnly, async (c) => {
-		const form = new URLSearchParams(await c.req.text());
-		const roles = deps.roles();
-		if (!roles) return noGuildData(c);
-		const raw = form.get("version") ?? "";
-		const posted = {
-			// A version that isn't a number matches none, so the form is stale.
-			version: /^\d+$/.test(raw) ? Number(raw) : -1,
-			roleIds: form.getAll("immune_roles"),
-		};
-		const { user } = c.var.session;
-		const by = { forumUserId: user.user_id, forumUsername: user.username };
-		const result = await saveImmuneRoles(db, posted, eligibleOf(roles), by);
-		if ("refused" in result) {
-			log.info("panel_save_refused", {
-				form: "warnings",
-				refusal: result.refused,
-				username: by.forumUsername,
-				forum_user_id: by.forumUserId,
-			});
-			// After a stale refusal the form takes the version now stored, so
-			// saving it again goes through. After any other it keeps the one
-			// it posted.
-			return renderSettings(c, result.refused === "stale" ? 409 : 422, roles, {
-				version: result.refused === "stale" ? undefined : posted.version,
-				selected: posted.roleIds,
-				refusal: result.refused,
-				address: `${settingsPath}#warnings`,
-			});
-		}
-		log.info("panel_immune_roles_saved", {
-			role_ids: posted.roleIds.join(","),
-			username: by.forumUsername,
-			forum_user_id: by.forumUserId,
-		});
-		return c.redirect(
-			`${settingsPath}?${new URLSearchParams({ saved: "warnings", version: String(result.saved) })}#warnings`,
-			303,
+	// The client's build. The image always has one. A checkout that hasn't
+	// run `pnpm build` answers every page with a note instead.
+	const webDir = deps.webDir ?? webDist;
+	const shellPath = join(webDir, "index.html");
+	if (existsSync(shellPath)) {
+		const shell = readFileSync(shellPath, "utf8");
+		// Vite names each asset by its content hash, so a browser keeps it
+		// until a release changes it.
+		// serveStatic's onFound runs after the response exists, so the
+		// header goes on first.
+		app.get(
+			"/assets/*",
+			async (c, next) => {
+				c.header("Cache-Control", "public, max-age=31536000, immutable");
+				await next();
+			},
+			serveStatic({ root: webDir }),
+			// An asset an older release named.
+			(c) => c.body(null, 404),
 		);
-	});
+		// The favicons, at fixed names.
+		app.get(
+			"/icon-*",
+			async (c, next) => {
+				c.header("Cache-Control", "no-cache");
+				await next();
+			},
+			serveStatic({ root: webDir }),
+		);
+		// Every other GET is a page, and the client routes it.
+		app.get("*", (c) =>
+			c.html(shell, 200, {
+				"Cache-Control": "no-cache",
+				"X-Frame-Options": "DENY",
+			}),
+		);
+	} else {
+		app.get("*", (c) =>
+			c.text("The panel's client is not built. Run pnpm build.", 503),
+		);
+	}
 
-	app.get("*", withSession, (c) =>
-		errorAt(
-			c,
-			404,
-			c.var.session,
-			"not-found",
-			"Page not found",
-			"The panel has no page at this address.",
-			c.var.session.admin
-				? { back: settingsPath, label: "Go to Settings" }
-				: { back: "/", label: "Go to the panel" },
-			new URL(c.req.url).pathname,
-		),
-	);
-
-	// Every GET has a page above, so what is left is a method the address
+	// Every GET has an answer above, so what is left is a method the address
 	// doesn't take.
 	app.notFound((c) => c.body(null, 405));
 
@@ -530,22 +414,9 @@ export function panelApp(deps: PanelDeps) {
 		const { pathname } = new URL(c.req.url);
 		// The path alone: a callback's query holds its OAuth code.
 		log.error("panel_request_failed", { path: pathname, err });
-		// The fault can come after a write, so the page never says nothing
-		// changed. A callback's address holds a code it can't use again.
-		const retry =
-			pathname === "/auth/callback"
-				? "/"
-				: returnPath(askedFor(c) || settingsPath);
-		return errorAt(
-			c,
-			500,
-			undefined,
-			"server",
-			"The panel could not finish this",
-			"Cavbot2 hit a fault of its own and stopped before it finished. Try again shows the page as it stands now.",
-			{ retry },
-			retry,
-		);
+		return pathname.startsWith("/api/")
+			? c.json({}, 500)
+			: c.redirect(signinUrl("fault"), 303);
 	});
 
 	return app;

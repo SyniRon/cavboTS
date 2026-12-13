@@ -19,7 +19,11 @@ You need Node 26 and pnpm (`npm install --global pnpm`).
    Postgres 18 database the bot can own).
 3. Run `pnpm install`, then `pnpm dev`. The bot restarts when you save a file.
 4. For the panel, the bot's web UI, also set the `PANEL_` variables.
-   `.env.example` says what each one holds.
+   `.env.example` says what each one holds. Run `pnpm build` once, and the
+   bot serves the panel at `PANEL_ADDR`. To change the panel, run
+   `pnpm dev:web` beside `pnpm dev` and open <http://localhost:5173>
+   instead. It reloads on save. Set `PANEL_BASE_URL` to that address while
+   you do.
 
 On login the bot makes the server's slash commands match the command list.
 Commands of its own that the list does not have are deleted, so use a test
@@ -65,6 +69,7 @@ rolls back. Tests get a migrated database from `testDatabase()` in
 
 ```bash
 pnpm check   # typecheck and lint
+pnpm build   # build the panel's client into web/dist
 pnpm test    # tests (*.test.ts next to the code they test)
 pnpm fix     # format and apply safe lint fixes
 ```
