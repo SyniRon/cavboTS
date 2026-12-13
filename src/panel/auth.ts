@@ -158,9 +158,13 @@ export function forumClient(config: PanelConfig, fetcher: typeof fetch) {
 						client_secret: config.clientSecret,
 					}),
 				});
-				if (res.status >= 400 && res.status < 500)
-					return { refused: res.status };
-				if (!res.ok) return { unavailable: `token answered ${res.status}` };
+				if (!res.ok) {
+					// An unread body holds its connection.
+					await res.body?.cancel();
+					return res.status < 500
+						? { refused: res.status }
+						: { unavailable: `token answered ${res.status}` };
+				}
 				const body = Token(await res.json());
 				if (body instanceof type.errors) return { unavailable: body.summary };
 				return { token: body.access_token };
@@ -181,11 +185,13 @@ export function forumClient(config: PanelConfig, fetcher: typeof fetch) {
 				});
 				if (res.status === 401) return { outcome: "expired" };
 				if (res.status === 403) return { outcome: "refused" };
-				if (!res.ok)
+				if (!res.ok) {
+					await res.body?.cancel();
 					return {
 						outcome: "unavailable",
 						err: `userinfo answered ${res.status}`,
 					};
+				}
 				const body = Me(await res.json());
 				if (body instanceof type.errors)
 					return { outcome: "unavailable", err: body.summary };

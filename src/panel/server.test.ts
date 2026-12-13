@@ -199,6 +199,7 @@ describe("the panel", () => {
 		const page = await b.go("/settings");
 		assert.equal(page.status, 403);
 		assert.ok(page.body.includes('data-field="no-access"'));
+		assert.ok(!page.body.includes('data-rail="settings"'));
 		const save = await b.go("/immune-roles", {
 			version: "0",
 			immune_roles: "10",

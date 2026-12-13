@@ -31,10 +31,10 @@ const roles = () =>
 	client.guilds.cache
 		.get(env.guildId)
 		?.roles.cache.filter((role) => role.id !== env.guildId)
-		.map(({ id, name, color, position, managed }) => ({
+		.map(({ id, name, colors, position, managed }) => ({
 			id,
 			name,
-			color,
+			color: colors.primaryColor,
 			position,
 			managed,
 		}));

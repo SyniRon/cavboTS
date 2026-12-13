@@ -113,7 +113,11 @@ const rows = (db: Database) => db.select().from(warnings);
 
 // A member as the interaction sends it raw, or as discord.js caches it,
 // where the roles include @everyone.
-const memberOf = (roles: string[], permissions: bigint, cached = false) =>
+const memberOf = (
+	roles: readonly string[],
+	permissions: bigint,
+	cached = false,
+) =>
 	cached
 		? {
 				roles: {
@@ -125,7 +129,7 @@ const memberOf = (roles: string[], permissions: bigint, cached = false) =>
 
 type Target = {
 	bot?: boolean;
-	roles?: string[];
+	roles?: readonly string[];
 	permissions?: bigint;
 	inServer?: boolean;
 	cached?: boolean;
@@ -261,11 +265,7 @@ describe("/warn", () => {
 			await sc.db
 				.insert(immuneRoles)
 				.values({ roleIds: [immuneRole], version: 1 });
-			assertReply(
-				await warn(sc, "Reason", { ...who, roles: [...(who.roles ?? [])] }),
-				"❌",
-				phrase,
-			);
+			assertReply(await warn(sc, "Reason", who), "❌", phrase);
 			assert.deepEqual(await rows(sc.db), []);
 			assert.deepEqual(sc.sent, []);
 		}

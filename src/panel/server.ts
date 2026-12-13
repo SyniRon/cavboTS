@@ -9,6 +9,7 @@ import type { Database } from "../db/index.ts";
 import type { PanelConfig } from "../env.ts";
 import {
 	immuneRoleChanges,
+	type Refusal,
 	readImmuneRoles,
 	saveImmuneRoles,
 } from "../immuneRoles.ts";
@@ -35,7 +36,6 @@ import {
 	layout,
 	noAccessPage,
 	type Role,
-	type SettingsView,
 	settingsPage,
 	signinPage,
 	type Way,
@@ -108,8 +108,12 @@ export function panelHandler(deps: PanelDeps) {
 	const forum = forumClient(config, deps.fetch ?? fetch);
 	const forumUrl = new URL(config.authorizeUrl).origin;
 
-	const frame = (session?: Session): Frame => ({
-		username: session?.user.username,
+	const frame = (session?: Session, page?: Frame["page"]): Frame => ({
+		user: session && {
+			username: session.user.username,
+			admin: session.admin,
+		},
+		page,
 		forumUrl,
 		version: deps.version,
 	});
@@ -255,10 +259,15 @@ export function panelHandler(deps: PanelDeps) {
 		session: Session,
 		status: number,
 		roles: Role[],
-		view: Omit<
-			SettingsView,
-			"roles" | "stored" | "changes" | "version" | "selected"
-		> & { version?: number; selected?: readonly string[] },
+		shown: {
+			// The version a save left the roles at, for its note.
+			savedVersion?: number;
+			refusal?: Refusal;
+			address?: string;
+			// A refused save's form, as posted.
+			version?: number;
+			selected?: readonly string[];
+		},
 	) {
 		const [stored, changes] = await Promise.all([
 			readImmuneRoles(db),
@@ -268,15 +277,18 @@ export function panelHandler(deps: PanelDeps) {
 			res,
 			status,
 			layout(
-				frame(session),
+				frame(session, "settings"),
 				"Settings",
 				settingsPage({
-					...view,
 					roles,
-					version: view.version ?? stored.version,
+					version: shown.version ?? stored.version,
 					stored: stored.roleIds,
+					selected: shown.selected ?? stored.roleIds,
 					changes,
-					selected: view.selected ?? stored.roleIds,
+					// The note shows only while the roles stand as that save left them.
+					saved: !!shown.savedVersion && shown.savedVersion === stored.version,
+					refusal: shown.refusal,
+					address: shown.address,
 				}),
 			),
 		);
@@ -302,12 +314,13 @@ export function panelHandler(deps: PanelDeps) {
 	const settings = withAdmin(async (req, res, url, session) => {
 		const roles = deps.roles();
 		if (!roles) return noGuildData(req, res, session);
-		const { version } = await readImmuneRoles(db);
-		// The note a save lands on shows only while the roles stand as saved.
-		const saved =
-			url.searchParams.get("saved") === "warnings" &&
-			url.searchParams.get("version") === String(version);
-		await renderSettings(res, session, 200, roles, { saved });
+		const saved = url.searchParams.get("version");
+		await renderSettings(res, session, 200, roles, {
+			savedVersion:
+				url.searchParams.get("saved") === "warnings" && saved
+					? Number(saved)
+					: undefined,
+		});
 	});
 
 	const saveRoles = withAdmin(async (req, res, _url, session) => {
@@ -343,7 +356,6 @@ export function panelHandler(deps: PanelDeps) {
 				{
 					version: result.refused === "stale" ? undefined : posted.version,
 					selected: posted.roleIds,
-					saved: false,
 					refusal: result.refused,
 					address: `${settingsPath}#warnings`,
 				},
@@ -383,7 +395,8 @@ export function panelHandler(deps: PanelDeps) {
 
 	function signin(res: ServerResponse, url: URL) {
 		const raw = url.searchParams.get("cause");
-		const cause = raw && raw in causes ? (raw as Cause) : undefined;
+		const cause =
+			raw && Object.hasOwn(causes, raw) ? (raw as Cause) : undefined;
 		const next = url.searchParams.get("next") ?? undefined;
 		send(res, 200, layout(frame(), "Sign in", signinPage(cause, next)));
 	}
@@ -561,6 +574,7 @@ export function panelHandler(deps: PanelDeps) {
 	}
 
 	return async (req: IncomingMessage, res: ServerResponse) => {
+		let url: URL | undefined;
 		try {
 			if (
 				!(req.method === "GET" || req.method === "HEAD") &&
@@ -571,18 +585,19 @@ export function panelHandler(deps: PanelDeps) {
 					.end("cross-origin request refused");
 				return;
 			}
-			await route(req, res, new URL(req.url ?? "/", config.baseUrl));
+			url = new URL(req.url ?? "/", config.baseUrl);
+			await route(req, res, url);
 		} catch (err) {
 			if (err instanceof TooLarge) {
 				res.writeHead(413).end();
 				return;
 			}
-			log.error("panel_request_failed", { path: req.url, err });
+			// The path alone: a callback's query holds its OAuth code.
+			log.error("panel_request_failed", { path: url?.pathname, err });
 			if (res.headersSent) return void res.end();
 			// The fault can come after a write, so the page never says nothing
 			// changed.
-			const retry =
-				req.method === "GET" ? returnPath(req.url ?? "/") : settingsPath;
+			const retry = returnPath((url && askedFor(req, url)) || settingsPath);
 			errorAt(
 				res,
 				500,

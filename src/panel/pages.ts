@@ -1,3 +1,4 @@
+import type { changeLog } from "../db/schema.ts";
 import type { Refusal } from "../immuneRoles.ts";
 import { type Html, html } from "./html.ts";
 
@@ -13,17 +14,18 @@ export type Role = {
 	managed: boolean;
 };
 
-// What every page's rail shows. A page with no username has the signed-out
-// rail.
+// What every page's rail shows. A page with no user has the signed-out rail.
 export type Frame = {
-	username?: string;
+	user?: { username: string; admin: boolean };
+	// The page the rail marks as open.
+	page?: "settings";
 	forumUrl: string;
 	version: string;
 };
 
 export function layout(frame: Frame, title: string, content: Html) {
 	const rail =
-		frame.username === undefined
+		frame.user === undefined
 			? html`<aside class="rail">
     <div class="mark"><a href="${frame.forumUrl}"><img src="/static/logo-m.png" alt="7Cav forum"></a></div>
     <div class="foot"><a href="${frame.forumUrl}">Back to the forum</a></div>
@@ -31,10 +33,10 @@ export function layout(frame: Frame, title: string, content: Html) {
   </aside>`
 			: html`<aside class="rail">
     <div class="mark"><a href="/" data-rail="landing"><img src="/static/logo-m.png" alt="cavbot2 panel"></a></div>
-    <nav><a class="item is-selected" href="/settings" data-rail="settings">Settings</a></nav>
+    <nav>${frame.user.admin && html`<a class="item${frame.page === "settings" ? " is-selected" : ""}" href="/settings" data-rail="settings">Settings</a>`}</nav>
     <div class="me">
       <small>Signed in as</small>
-      <div class="name" data-field="username">${frame.username}</div>
+      <div class="name" data-field="username">${frame.user.username}</div>
       <form method="post" action="/auth/signout"><button type="submit" class="btn">Sign out</button></form>
     </div>
     <div class="foot"><a href="${frame.forumUrl}">Back to the forum</a></div>
@@ -140,12 +142,10 @@ export const refusals: Record<Refusal, string> = {
 	unchanged: "Those are already the immune roles, so nothing was saved.",
 };
 
-export type ChangeEntry = {
-	id: number;
-	forumUsername: string;
-	at: Date;
-	diff: Record<string, { before: unknown; after: unknown }>;
-};
+export type ChangeEntry = Pick<
+	typeof changeLog.$inferSelect,
+	"id" | "forumUsername" | "at" | "diff"
+>;
 
 export type SettingsView = {
 	roles: Role[];
@@ -238,7 +238,7 @@ const roleText = (roles: Role[], value: unknown) => {
 };
 
 // Newest first, the newest open.
-const changeLog = (roles: Role[], changes: ChangeEntry[]) =>
+const changeLogBlock = (roles: Role[], changes: ChangeEntry[]) =>
 	html`<h2 class="block-header">Change log</h2>
     ${
 			changes.length
@@ -282,7 +282,7 @@ export const settingsPage = (view: SettingsView) =>
     <div class="submit-row"><button type="submit" class="btn btn--cta" data-field="save">Save<span class="visually-hidden"> ${set}</span></button></div>
   </form>
   <div class="block">
-    ${changeLog(view.roles, view.changes)}
+    ${changeLogBlock(view.roles, view.changes)}
   </div>
   </section>
 </main>`;
