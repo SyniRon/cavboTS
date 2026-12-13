@@ -147,7 +147,9 @@ function member(
 	primary = "Trooper 1/A/1-7",
 ): RosterMember {
 	return {
-		user: { username },
+		user: { userId: String(id), username },
+		rank: { rankFull: "Private" },
+		lastForumPostDate: "",
 		uniformUrl: `https://7cav.us/data/roster_uniforms/0/${id}.jpg`,
 		primary: { positionTitle: primary },
 		secondaries: [{ positionTitle: "S6 Operations Staff IT" }],

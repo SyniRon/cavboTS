@@ -25,7 +25,9 @@ async function check(members: readonly Member[]) {
 				members.map((member, i) => [
 					String(i),
 					{
-						user: { username: member.username },
+						user: { userId: String(i), username: member.username },
+						rank: { rankFull: "Private" },
+						lastForumPostDate: "",
 						uniformUrl: `https://7cav.us/data/roster_uniforms/0/${member.uniformId ?? "1"}.jpg`,
 						primary: { positionTitle: member.primary ?? "Trooper 3/2/A/1-7" },
 						secondaries: (member.secondaries ?? []).map((positionTitle) => ({

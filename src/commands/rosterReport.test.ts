@@ -29,7 +29,9 @@ const report: Report = {
 
 function member(username: string, id: number, position = "S6"): RosterMember {
 	return {
-		user: { username },
+		user: { userId: String(id), username },
+		rank: { rankFull: "Private" },
+		lastForumPostDate: "",
 		uniformUrl: `https://7cav.us/data/roster_uniforms/0/${id}.jpg`,
 		primary: { positionTitle: "Trooper" },
 		secondaries: [{ positionTitle: position }],
