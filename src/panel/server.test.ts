@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
@@ -9,8 +12,7 @@ import type { PanelConfig } from "../env.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import type { ForumUser } from "./auth.ts";
-import { type Role, refusals } from "./pages.ts";
-import { panelHandler } from "./server.ts";
+import { panelHandler, type Role } from "./server.ts";
 
 const config: PanelConfig = {
 	host: undefined,
@@ -94,6 +96,15 @@ function fakeForum() {
 	return f;
 }
 
+// A client build: the shell and one hashed asset.
+function webBuild() {
+	const dir = mkdtempSync(join(tmpdir(), "panel-web-"));
+	mkdirSync(join(dir, "assets"));
+	writeFileSync(join(dir, "index.html"), "<!doctype html><title>shell</title>");
+	writeFileSync(join(dir, "assets", "index-abc123.js"), "export {};");
+	return dir;
+}
+
 async function scene(t: TestContext) {
 	for (const level of ["info", "warn", "error"] as const)
 		t.mock.method(log, level, () => {});
@@ -108,28 +119,39 @@ async function scene(t: TestContext) {
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
+			webDir: webBuild(),
 		}),
 	);
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	t.after(() => server.close());
 	const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-	// A browser with its own cookies. Its forms are same-origin.
+	// A browser with its own cookies. Its requests are same-origin.
 	const browser = () => {
 		const jar = new Map<string, string>();
 		const go = async (
 			path: string,
-			form?: Record<string, string | string[]>,
-			headers: Record<string, string> = { "Sec-Fetch-Site": "same-origin" },
+			init: {
+				method?: string;
+				form?: Record<string, string>;
+				json?: unknown;
+				headers?: Record<string, string>;
+			} = {},
 		) => {
-			const body = form && new URLSearchParams();
-			for (const [key, value] of Object.entries(form ?? {}))
-				for (const v of [value].flat()) body?.append(key, v);
+			const body = init.form
+				? new URLSearchParams(init.form)
+				: init.json === undefined
+					? undefined
+					: JSON.stringify(init.json);
 			const res = await fetch(origin + path, {
-				method: form ? "POST" : "GET",
+				method: init.method ?? (body ? "POST" : "GET"),
 				redirect: "manual",
 				headers: {
-					...(form && headers),
+					"Sec-Fetch-Site": "same-origin",
+					...(init.json !== undefined && {
+						"Content-Type": "application/json",
+					}),
+					...init.headers,
 					Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
 				},
 				body,
@@ -140,19 +162,24 @@ async function scene(t: TestContext) {
 				if (/Max-Age=0/.test(set)) jar.delete(name);
 				else jar.set(name, value);
 			}
+			const text = await res.text();
 			return {
 				status: res.status,
 				location: res.headers.get("location") ?? "",
-				body: await res.text(),
+				cache: res.headers.get("cache-control") ?? "",
+				text,
+				json: () => JSON.parse(text),
 			};
 		};
+		const save = (version: number, roleIds: string[]) =>
+			go("/api/immune-roles", { method: "PUT", json: { version, roleIds } });
 		const signIn = async (user: ForumUser, next = "/settings") => {
-			const start = await go("/auth/start", { next });
+			const start = await go("/auth/start", { form: { next } });
 			assert.equal(start.status, 303);
 			assert.ok(start.location.startsWith(config.authorizeUrl));
 			return go(`/auth/callback?${forum.approve(start.location, user)}`);
 		};
-		return { go, signIn };
+		return { go, save, signIn };
 	};
 	return { db, forum, clock, browser, origin };
 }
@@ -161,9 +188,7 @@ describe("the panel", () => {
 	it("signs a forum user in and comes back to the page they asked for", async (t) => {
 		const { browser, origin } = await scene(t);
 		const b = browser();
-		const asked = await b.go("/settings?x=1");
-		assert.equal(asked.status, 303);
-		assert.equal(asked.location, "/signin?next=%2Fsettings%3Fx%3D1");
+		assert.equal((await b.go("/api/session")).status, 401);
 
 		const back = await b.signIn(admin, "/settings?x=1");
 		assert.equal(back.status, 303);
@@ -183,43 +208,42 @@ describe("the panel", () => {
 			req.end("next=%2Fsettings");
 		});
 		assert.equal(chunked, 303);
-		const page = await b.go("/settings?x=1");
-		assert.equal(page.status, 200);
-		assert.ok(page.body.includes(admin.username));
-		assert.ok(page.body.includes('data-option="10"'));
-		// A managed role can't be chosen.
-		assert.ok(!page.body.includes('data-option="12"'));
+		const session = await b.go("/api/session");
+		assert.deepEqual(session.json(), { username: admin.username, admin: true });
+		const ids = (await b.go("/api/settings"))
+			.json()
+			.choices.map((r: { id: string }) => r.id);
+		// Highest first, and a managed role can't be chosen.
+		assert.deepEqual(ids, ["10", "11"]);
 	});
 
 	it("refuses a callback this browser didn't start, or that it already answered", async (t) => {
 		const { browser, forum } = await scene(t);
 		const b = browser();
-		const start = await b.go("/auth/start", { next: "/settings" });
+		const start = await b.go("/auth/start", { form: { next: "/settings" } });
 		const approved = forum.approve(start.location, admin);
 
 		const stranger = await browser().go(`/auth/callback?${approved}`);
-		assert.equal(stranger.status, 400);
+		assert.equal(stranger.location, "/signin?cause=not-started");
 		const forged = await b.go(
 			`/auth/callback?${approved.replace(/state=.*/, "state=forged")}`,
 		);
-		assert.equal(forged.status, 400);
-		assert.equal((await b.go(`/auth/callback?${approved}`)).status, 400);
-		assert.equal((await b.go("/settings")).status, 303);
+		assert.equal(forged.location, "/signin?cause=mismatch&next=%2Fsettings");
+		const again = await b.go(`/auth/callback?${approved}`);
+		assert.equal(again.location, "/signin?cause=not-started");
+		assert.equal((await b.go("/api/session")).status, 401);
 	});
 
-	it("lets only panel admins open the Settings page or save it", async (t) => {
+	it("lets only panel admins read the settings or save them", async (t) => {
 		const { browser, db } = await scene(t);
 		const b = browser();
 		await b.signIn(member);
-		const page = await b.go("/settings");
-		assert.equal(page.status, 403);
-		assert.ok(page.body.includes('data-field="no-access"'));
-		assert.ok(!page.body.includes('data-rail="settings"'));
-		const save = await b.go("/immune-roles", {
-			version: "0",
-			immune_roles: "10",
+		assert.deepEqual((await b.go("/api/session")).json(), {
+			username: member.username,
+			admin: false,
 		});
-		assert.equal(save.status, 403);
+		assert.equal((await b.go("/api/settings")).status, 403);
+		assert.equal((await b.save(0, ["10"])).status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
 	});
 
@@ -227,65 +251,51 @@ describe("the panel", () => {
 		const { browser, db } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
-		for (const headers of [
-			{ "Sec-Fetch-Site": "cross-site" },
-			{ Origin: "https://evil.example" },
-		] as Record<string, string>[]) {
-			const save = await b.go(
-				"/immune-roles",
-				{ version: "0", immune_roles: "10" },
-				headers,
-			);
-			assert.equal(save.status, 403);
-		}
+		// The cross-site check covers the API too, for a body of a form's
+		// content type.
+		const save = await b.go("/api/immune-roles", {
+			method: "PUT",
+			headers: { "Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain" },
+			json: { version: 0, roleIds: ["10"] },
+		});
+		assert.equal(save.status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
 	});
 
-	it("saves the immune roles, and keeps a stale form's roles for another try", async (t) => {
+	it("saves the immune roles, and refuses a save from a stale page", async (t) => {
 		const { browser, db } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
-		const save = await b.go("/immune-roles", {
-			version: "0",
-			immune_roles: ["10"],
-		});
-		assert.equal(save.status, 303);
-		const landed = await b.go(save.location.replace(/#.*/, ""));
-		assert.ok(landed.body.includes('data-field="saved"'));
-		assert.deepEqual(await readImmuneRoles(db), {
-			roleIds: ["10"],
-			version: 1,
-		});
+		const save = await b.save(0, ["10"]);
+		assert.deepEqual(save.json(), { saved: 1 });
 		const [entry] = await db.select().from(changeLog);
 		assert.equal(entry?.forumUserId, admin.user_id);
+		const settings = (await b.go("/api/settings")).json();
+		assert.equal(settings.version, 1);
+		assert.deepEqual(settings.immune, ["10"]);
+		assert.deepEqual(settings.changes[0].added, ["Command Staff"]);
 
-		const stale = await b.go("/immune-roles", {
-			version: "0",
-			immune_roles: ["11"],
-		});
+		const stale = await b.save(0, ["11"]);
 		assert.equal(stale.status, 409);
-		assert.ok(stale.body.includes(refusals.stale));
-		assert.ok(stale.body.includes('data-tag="11"'));
-		assert.ok(stale.body.includes('name="version" value="1"'));
+		assert.deepEqual(stale.json(), { refused: "stale" });
 		assert.deepEqual(await readImmuneRoles(db), {
 			roleIds: ["10"],
 			version: 1,
 		});
 	});
 
-	it("lets a browser keep a static file until the file changes", async (t) => {
-		const { origin } = await scene(t);
-		const url = `${origin}/static/page-bg2-c1.png`;
-		const first = await fetch(url);
-		assert.equal(first.status, 200);
-		await first.arrayBuffer();
-		const tag = first.headers.get("etag") ?? "";
-		assert.ok(tag);
-		const kept = await fetch(url, { headers: { "If-None-Match": tag } });
-		assert.equal(kept.status, 304);
-		const changed = await fetch(url, { headers: { "If-None-Match": '"old"' } });
-		assert.equal(changed.status, 200);
-		await changed.arrayBuffer();
+	it("serves the client's pages, and lets a browser keep a hashed asset", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		const page = await b.go("/settings?x=1");
+		assert.equal(page.status, 200);
+		assert.equal(page.text, "<!doctype html><title>shell</title>");
+		assert.equal(page.cache, "no-cache");
+		const asset = await b.go("/assets/index-abc123.js");
+		assert.equal(asset.status, 200);
+		assert.match(asset.cache, /immutable/);
+		assert.equal((await b.go("/assets/index-old999.js")).status, 404);
+		assert.equal((await b.go("/api/nothing")).status, 404);
 	});
 
 	it("keeps the session while the forum is down, and ends it when the forum refuses the token or two hours pass", async (t) => {
@@ -293,21 +303,19 @@ describe("the panel", () => {
 		const b = browser();
 		await b.signIn(admin);
 		forum.down = true;
-		assert.equal((await b.go("/settings")).status, 502);
+		assert.equal((await b.go("/api/settings")).status, 502);
 		forum.down = false;
-		assert.equal((await b.go("/settings")).status, 200);
+		assert.equal((await b.go("/api/settings")).status, 200);
 
 		clock.now += 2 * 60 * 60_000;
-		const expired = await b.go("/settings");
-		assert.equal(expired.location, "/signin?cause=expired&next=%2Fsettings");
+		const expired = await b.go("/api/settings");
+		assert.equal(expired.status, 401);
+		assert.deepEqual(expired.json(), { cause: "expired" });
 
 		await b.signIn(admin);
 		forum.tokens.clear();
-		const refused = await b.go("/settings");
-		assert.equal(refused.location, "/signin?cause=expired&next=%2Fsettings");
-		assert.equal(
-			(await b.go("/settings")).location,
-			"/signin?next=%2Fsettings",
-		);
+		const refused = await b.go("/api/settings");
+		assert.deepEqual(refused.json(), { cause: "expired" });
+		assert.deepEqual((await b.go("/api/settings")).json(), {});
 	});
 });

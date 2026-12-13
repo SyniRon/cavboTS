@@ -43,6 +43,9 @@ pnpm install --frozen-lockfile
 step "typecheck and lint"
 pnpm check
 
+step "panel client build"
+pnpm build
+
 step "script tests"
 for t in "$scripts"/*_test.sh; do
     "$t"

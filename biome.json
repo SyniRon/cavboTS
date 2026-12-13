@@ -8,8 +8,10 @@
 	"files": {
 		"includes": [
 			"src/**",
+			"web/**",
+			"!web/dist",
+			"vite.config.ts",
 			"!src/db/migrations",
-			"!src/panel/static",
 			"*.json",
 			"drizzle.config.ts"
 		]
