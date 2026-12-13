@@ -19,6 +19,7 @@ import {
 	saveList,
 	sendPages,
 	turnPage,
+	unreadableNote,
 	unsavedNote,
 } from "./pagedList.ts";
 
@@ -174,6 +175,19 @@ describe("turnPage", () => {
 				{ via: "editReply", title: "a", disabled: [true, false] },
 			],
 		);
+	});
+
+	it("answers the press before it reads, so a failed read still gets its note", async (t) => {
+		t.mock.method(log, "error", () => {});
+		const db = await testDatabase();
+		const key = await saveList(db, { runnerId: "1", ranAt, pages });
+		await db.execute(sql`drop table bot.paged_lists`);
+		const { interaction, answers } = press(`page:${key}:1`, "1");
+		await turnPage(interaction, db, ranAt);
+		assert.deepEqual(answers, [
+			{ via: "deferUpdate" },
+			{ via: "followUp", ephemeral: true, content: unreadableNote },
+		]);
 	});
 
 	it("answers a press on a list past retention with the expired note", async (t) => {

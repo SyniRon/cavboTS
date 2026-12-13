@@ -7,6 +7,7 @@ import {
 	type AwolRow,
 	allClear,
 	allClearReply,
+	awolFile,
 	awolPages,
 	awolReport,
 	daysAwol,
@@ -311,5 +312,21 @@ describe("allClearReply", () => {
 		const reply = allClearReply(report([], { skipped: 2, loasRead: false }));
 		assert.ok(reply.includes(skippedNote(2)));
 		assert.ok(reply.includes(loasUnread));
+	});
+});
+
+describe("awolFile", () => {
+	it("keeps each LOA tag, linked when its thread ID reads and bare when not", () => {
+		const lines = awolFile(
+			report([
+				row("Away.A", 20, {
+					loa: { threadId: "5" },
+					review: { threadId: "x" },
+				}),
+			]),
+			now,
+		).split("\n");
+		assert.ok(lines.includes("  LOA: https://7cav.us/threads/5/"));
+		assert.ok(lines.includes("  LOA needs review"));
 	});
 });
