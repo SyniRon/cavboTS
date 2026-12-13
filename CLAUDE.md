@@ -20,18 +20,20 @@ Node 26 runs the `.ts` files directly (type stripping). There is no build step. 
 
 ## Required environment variables
 
-`DISCORD_TOKEN`, `GUILD_ID` and `BEARER` (the 7Cav API token), read in `src/env.ts`. See `.env.example`. `pnpm test` reads placeholders from `.env.test`.
+`DISCORD_TOKEN`, `GUILD_ID`, `BEARER` (the 7Cav API token) and `BOT_DB_DSN` (the bot's Postgres), read in `src/env.ts`. See `.env.example`. `pnpm test` reads placeholders from `.env.test`.
 
 ## Architecture
 
 - `src/commands/index.ts` is the command list and `src/events/index.ts` the event list. A new command or event is one file, then one line in its list. `ping.ts` and `ready.ts` are the examples. The README has the steps.
 - `src/events/ready.ts` makes the guild's commands match the list on login, in one bulk overwrite.
+- `src/db/` is the bot's Postgres, through Drizzle. The schema is TypeScript in `src/db/schema.ts`, and `pnpm db:generate` writes its migrations. The bot applies them before it logs in. The Go bot's tables are not ported: each feature port adds its own tables to the `bot` schema.
 - `src/commands/dispatch.ts` runs each slash command, called from `src/events/interactionCreate.ts`. It writes the log lines and the error reply for every command, so a command file holds only its own work.
 
 ## Conventions worth knowing
 
 - Log with `log` from `src/log.ts`, not `console`. It writes logfmt to stdout. The `command_invoked` line is a contract with the metrics host (ADR 0011, `docs/command-telemetry.md`).
 - A command reply that reports an error is fixed text plus any member input it names. It never carries an error's message.
+- A migration only adds. A drop or a rename goes in a later release, since a rollback runs the previous release against the newer schema. Never edit a migration that is on `develop`.
 - Prefer ephemeral replies (`MessageFlags.Ephemeral`) for admin and management commands.
 - Command reply tests read three things from a reply: the verdict marker that opens a line (✅, ❌ or ⚠️), the names it carries, and production constants for the phrases that tell cases apart. The rest of a sentence stays free to change.
 

@@ -11,15 +11,20 @@
 		"start": "node src/index.ts",
 		"check": "tsc && biome check",
 		"fix": "biome check --write",
-		"test": "node --env-file=.env.test --test"
+		"test": "node --env-file=.env.test --test",
+		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
 		"arktype": "3.0.6",
-		"discord.js": "^14.28.1"
+		"discord.js": "^14.28.1",
+		"drizzle-orm": "1.0.0-rc.6",
+		"postgres": "^4.3.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.10",
+		"@electric-sql/pglite": "^0.6.3",
 		"@types/node": "^26.6.12",
+		"drizzle-kit": "1.0.0-rc.6",
 		"typescript": "^7.0.2"
 	}
 }
