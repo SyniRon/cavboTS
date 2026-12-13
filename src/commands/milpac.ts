@@ -6,18 +6,17 @@ import {
 } from "../cavApi.ts";
 import type { Command } from "./types.ts";
 
-export const milpacNotFound =
-	"❌ No milpac is linked to that member's Discord account. Check you picked the right member.";
+export const milpacNotFound = (userId: string) =>
+	`❌ <@${userId}> doesn't have a milpac linked to their Discord account. Double-check that you picked the right user, or ask them to link their Discord on the forums.`;
 export const lookupFailed =
 	"❌ Couldn't get that from the 7Cav API. Try again in a few minutes.";
 export const milpacUnreadable =
 	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown.";
 
-const missReplies = {
-	not_found: milpacNotFound,
+const failureReplies = {
 	failed: lookupFailed,
 	unreadable: milpacUnreadable,
-} satisfies Record<LookupMiss, string>;
+} satisfies Record<Exclude<LookupMiss, "not_found">, string>;
 
 const rosters: Record<string, string> = {
 	ROSTER_TYPE_COMBAT: "Active Duty",
@@ -108,9 +107,16 @@ export function serviceMs(records: Readonly<Milpac["records"]>, now: Date) {
 	return openedAt === undefined ? total : total + now.getTime() - openedAt;
 }
 
-// The reply to /milpac at `now`, for what the lookup found.
-export function milpacReply(lookup: Milpac | LookupMiss, now: Date) {
-	if (typeof lookup === "string") return { content: missReplies[lookup] };
+// The reply to /milpac at `now`, for what the lookup of `userId` found.
+export function milpacReply(
+	lookup: Milpac | LookupMiss,
+	now: Date,
+	userId: string,
+) {
+	if (lookup === "not_found")
+		// The mention names the member without pinging them.
+		return { content: milpacNotFound(userId), allowedMentions: { parse: [] } };
+	if (typeof lookup === "string") return { content: failureReplies[lookup] };
 	const milpac = lookup;
 
 	const promoted = milpac.promotionDate ?? milpac.joinDate;
@@ -179,6 +185,6 @@ export default {
 		await interaction.deferReply();
 		const user = interaction.options.getUser("user", true);
 		const lookup = await getMilpacByDiscordId(user.id);
-		await interaction.editReply(milpacReply(lookup, new Date()));
+		await interaction.editReply(milpacReply(lookup, new Date(), user.id));
 	},
 } satisfies Command;
