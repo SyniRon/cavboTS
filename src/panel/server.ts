@@ -551,10 +551,16 @@ export function panelApp(deps: PanelDeps) {
 	return app;
 }
 
-export const panelHandler = (deps: PanelDeps) =>
-	// The default swaps Node's global Request and Response for the whole
-	// process, which discord.js shares.
-	getRequestListener(panelApp(deps).fetch, { overrideGlobalObjects: false });
+export function panelHandler(deps: PanelDeps) {
+	const app = panelApp(deps);
+	// hono/body-limit rebuilds a chunked request with the native Request,
+	// which can't read the adapter's own request, so it gets a native clone.
+	// The adapter's default fix swaps the process's global Request and
+	// Response, which discord.js shares.
+	return getRequestListener((req) => app.fetch(req.clone()), {
+		overrideGlobalObjects: false,
+	});
+}
 
 export async function startPanel(deps: PanelDeps) {
 	const server = createServer(panelHandler(deps));

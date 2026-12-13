@@ -94,10 +94,9 @@
     }
 
     // tagFor makes a tag for the row from the picker's template and adds
-    // it. The label goes in
-    // each [data-label]: the one the tag shows, and the one in its remove
-    // control's name, which the template already ends with the set the
-    // picker edits.
+    // it. The label goes in each [data-label]: the one the tag shows, and
+    // the one in its remove control's name, which the template already ends
+    // with the set the picker edits.
     function tagFor(row) {
       var tag = blank.content.firstElementChild.cloneNode(true);
       var colour = row.getAttribute('data-colour');
@@ -223,8 +222,9 @@
    place of the form's history entry as the page loads. It adds no entry,
    so one Back still leaves the page. A reload, a Back or a Forward that
    loads the page again then loads that address by GET: it sends nothing
-   and shows no refusal note. Without script the tab keeps the form's address, and a
-   reload sends the form again after the browser asks. */
+   and shows no refusal note. The forum's 502 names the landing. Without
+   script the tab keeps the form's address, and a reload sends the form
+   again after the browser asks. */
 (function () {
   'use strict';
 
