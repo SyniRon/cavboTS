@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 // logfmt lines on stdout. The host's log collector parses them, so the
 // command_invoked line is a contract (docs/command-telemetry.md).
 
@@ -16,12 +18,14 @@ const configured = levels.indexOf(
 		"info",
 );
 
+// Never throws, since it runs in catch paths. An Error logs its stack alone:
+// its own properties can hold a URL with an interaction token.
 function format(value: unknown): string {
 	const text =
 		value instanceof Error
 			? (value.stack ?? value.message)
 			: typeof value === "object" && value !== null
-				? JSON.stringify(value)
+				? inspect(value, { breakLength: Infinity, compact: true })
 				: String(value);
 	return text === "" || /[\s"=\\]/.test(text) ? JSON.stringify(text) : text;
 }

@@ -15,7 +15,7 @@ export default {
 			commands.map((command) => command.data.toJSON()),
 			env.guildId,
 		);
-		log.info("commands synced", {
+		log.info("commands_synced", {
 			user: client.user.tag,
 			count: commands.length,
 		});

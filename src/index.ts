@@ -20,7 +20,7 @@ for (const event of events) listen(event);
 // Node as PID 1 in a container ignores SIGTERM unless it has a handler.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
-		log.info("shutting down", { signal });
+		log.info("shutting_down", { signal });
 		await client.destroy();
 		process.exit(0);
 	});

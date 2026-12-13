@@ -264,7 +264,7 @@ so it is not even a constant you could divide out.
 invocations, dropping any command that errors before its terminal line.
 
 `command_invoked` sidesteps both. It is emitted exactly once per invocation,
-from a `finally`, so it fires even when the handler throws — an honest
+after the handler settles, so it fires even when the handler throws — an honest
 denominator. It is also the only line carrying a machine-readable duration:
 `duration=` appears solely on `API Call Finished` lines, never co-occurs with
 `command=`, and is a Go `time.Duration` string whose unit varies with magnitude

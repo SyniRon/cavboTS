@@ -90,6 +90,22 @@ describe("dispatch", () => {
 		assert.equal(line?.get("username"), "trooper.j");
 	});
 
+	it("still answers when the command throws a value the logger cannot JSON-encode", async (t) => {
+		captureLog(t);
+		const { interaction, sent } = fakeInteraction({}, () => {});
+		const circular: { self?: unknown; id: bigint } = { id: 10062n };
+		circular.self = circular;
+
+		await dispatch(
+			interaction,
+			registryOf(async () => {
+				throw circular;
+			}),
+		);
+
+		assert.equal(sent[0]?.content, errorReply);
+	});
+
 	for (const { state, via, flags } of [
 		{ state: {}, via: "reply", flags: MessageFlags.Ephemeral },
 		// The deferred placeholder takes the error and keeps the defer's visibility.
