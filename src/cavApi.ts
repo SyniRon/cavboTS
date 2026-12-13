@@ -15,6 +15,14 @@ const MilpacRecord = type({
 	recordDate: isoDay,
 });
 
+// The record types that can start or end a member's service.
+export const serviceRecordTypes = new Set([
+	"RECORD_TYPE_ASSIGNMENT",
+	"RECORD_TYPE_TRANSFER",
+	"RECORD_TYPE_ELOA",
+	"RECORD_TYPE_DISCHARGE",
+]);
+
 // The fields of a milpac that the bot reads. The API sends every key, with
 // empty strings and empty lists rather than leaving a key out.
 export const Milpac = type({
@@ -56,9 +64,6 @@ export const getServiceHistory = (username: string) =>
 export const getMilpacByGamertag = (gamertag: string) =>
 	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
 
-export const getMilpacByUsername = (username: string) =>
-	get(`milpacs/profile/username/${encodeURIComponent(username)}`, Milpac);
-
 // The members holding a position whose title contains `search`, keyed by
 // milpac ID. A search that matches no one gets an empty roster, not a 404.
 const Roster = type({
@@ -78,6 +83,22 @@ export const searchRosterByPosition = (search: string) =>
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
 	const id = /\/\d+\/(\d+)\.jpg/.exec(milpac.uniformUrl)?.[1];
 	return id && `https://7cav.us/rosters/profile/${id}`;
+}
+
+// Runs `fn` on every item, at most 10 at a time to spare the API, keeping
+// the items' order.
+export async function fetchEach<T, R>(
+	items: readonly T[],
+	fn: (item: T) => Promise<R>,
+) {
+	const out: R[] = [];
+	// The workers share one iterator, so each item goes to exactly one of them.
+	const queue = items.entries();
+	const worker = async () => {
+		for (const [i, item] of queue) out[i] = await fn(item);
+	};
+	await Promise.all(Array.from({ length: 10 }, worker));
+	return out;
 }
 
 const parseJson = type("string.json.parse");

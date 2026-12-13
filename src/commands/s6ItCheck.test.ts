@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import { describe, it, type TestContext } from "node:test";
-import type { Roster } from "../cavApi.ts";
-import { log } from "../log.ts";
-import { lookupFailed, timeSince } from "./milpac.ts";
-import {
-	eligibleHeading,
-	emptyRoster,
-	noAssignment,
-	s6ItCheck,
-	skippedNote,
-} from "./s6ItCheck.ts";
+import { describe, it } from "node:test";
+import { timeSince } from "../time.ts";
+import { eligibleHeading } from "./rosterReport.ts";
+import { noAssignment, s6ItCheckReply } from "./s6ItCheck.ts";
 
 // The six-month cutoff falls at 2025-11-15T12:00Z.
 const now = new Date("2026-05-15T12:00:00Z");
@@ -23,90 +16,49 @@ type Member = {
 	uniformId?: string;
 };
 
-// A milpac as the 7Cav API sends it.
-function wire(member: Member) {
-	return {
-		user: { userId: "1", username: member.username },
-		consoleGamertag: "",
-		rank: {
-			rankShort: "PFC",
-			rankFull: "Private First Class",
-			rankImageUrl: "",
-		},
-		realName: member.username,
-		uniformUrl: `https://7cav.us/data/roster_uniforms/0/${member.uniformId ?? "1"}.jpg`,
-		roster: "ROSTER_TYPE_COMBAT",
-		primary: { positionTitle: member.primary ?? "Trooper 3/2/A/1-7" },
-		secondaries: (member.secondaries ?? []).map((positionTitle) => ({
-			positionTitle,
-		})),
-		records: (member.records ?? []).map(
-			([recordDate, recordDetails, recordType]) => ({
-				recordDate,
-				recordDetails,
-				recordType: recordType ?? "RECORD_TYPE_ASSIGNMENT",
-			}),
-		),
-		joinDate: "2023-01-15",
-		promotionDate: "",
-	};
-}
-
-const delay = () => new Promise((resolve) => setTimeout(resolve, 5));
-
-// Serves `roster` from the position search and each member's milpac by
-// username. A member mapped to a Response gets that Response instead.
-// Returns the peak number of milpac fetches in flight.
-function serve(
-	t: TestContext,
-	roster: Response | (Member | [string, () => Response])[],
-) {
-	// Muting stdout would hide the test runner's own reports, which a slow test lets through.
-	for (const level of ["info", "error"] as const)
-		t.mock.method(log, level, () => {});
-	const milpacs = new Map<string, () => Response>();
-	const profiles: Roster["profiles"] = {};
-	if (Array.isArray(roster))
-		roster.forEach((entry, i) => {
-			const [username, answer] = Array.isArray(entry)
-				? entry
-				: [entry.username, () => Response.json(wire(entry))];
-			milpacs.set(username, answer);
-			profiles[String(i)] = {
-				user: { username },
-				uniformUrl: "",
-				primary: { positionTitle: "" },
-				secondaries: [],
-			};
-		});
-
-	const flight = { now: 0, peak: 0 };
-	t.mock.method(globalThis, "fetch", async (url: string) => {
-		const path = new URL(url).pathname;
-		if (path === "/api/v1/milpacs/position/search/S6")
-			return roster instanceof Response ? roster : Response.json({ profiles });
-		const username = decodeURIComponent(
-			path.replace("/api/v1/milpacs/profile/username/", ""),
-		);
-		flight.peak = Math.max(flight.peak, ++flight.now);
-		await delay();
-		flight.now--;
-		return milpacs.get(username)?.() ?? new Response(null, { status: 404 });
+// The reply when the S6 roster holds `members`.
+async function check(members: readonly Member[]) {
+	const byName = new Map(members.map((member) => [member.username, member]));
+	const [reply = ""] = await s6ItCheckReply(now, {
+		searchRosterByPosition: async () => ({
+			profiles: Object.fromEntries(
+				members.map((member, i) => [
+					String(i),
+					{
+						user: { username: member.username },
+						uniformUrl: `https://7cav.us/data/roster_uniforms/0/${member.uniformId ?? "1"}.jpg`,
+						primary: { positionTitle: member.primary ?? "Trooper 3/2/A/1-7" },
+						secondaries: (member.secondaries ?? []).map((positionTitle) => ({
+							positionTitle,
+						})),
+					},
+				]),
+			),
+		}),
+		getServiceHistory: async (username) => ({
+			records: (byName.get(username)?.records ?? []).map(
+				([date, recordDetails, recordType]) => ({
+					recordDate: new Date(date),
+					recordDetails,
+					recordType: recordType ?? "RECORD_TYPE_ASSIGNMENT",
+				}),
+			),
+			awards: [],
+		}),
 	});
-	return flight;
+	return reply;
 }
 
 // The member names the reply lists as eligible, in order.
 const listed = (reply: string) =>
 	reply
 		.split("\n")
-		.slice(1)
-		.filter((line) => !line.startsWith(skippedNote))
-		.map((line) => /^\[?([^\]( ]+)/.exec(line)?.[1]);
+		.slice(2)
+		.map((line) => /^\[([^\]]+)\]/.exec(line)?.[1]);
 
-describe("s6ItCheck", () => {
-	it("lists an S6 IT member of six months with a link, the position and the time", async (t) => {
-		serve(t, [
+describe("s6ItCheckReply", () => {
+	it("lists an S6 IT member of six months with a link, the position and the time", async () => {
+		const reply = await check([
 			{
 				username: "Test.A",
 				secondaries: ["S6 Operations Staff IT"],
@@ -115,10 +67,11 @@ describe("s6ItCheck", () => {
 			},
 		]);
 
-		const reply = await s6ItCheck(now);
-
-		const [heading, line] = reply.split("\n");
-		assert.equal(heading, eligibleHeading);
+		const [, heading, line] = reply.split("\n");
+		assert.equal(
+			heading,
+			eligibleHeading({ department: "S6", award: "Full Status" }),
+		);
 		assert.ok(
 			line?.includes("[Test.A](<https://7cav.us/rosters/profile/144>)"),
 		);
@@ -212,10 +165,8 @@ describe("s6ItCheck", () => {
 			false,
 		],
 	] as const) {
-		it(name, async (t) => {
-			serve(t, [{ username: "Test.A", ...member }]);
-
-			const reply = await s6ItCheck(now);
+		it(name, async () => {
+			const reply = await check([{ username: "Test.A", ...member }]);
 
 			assert.deepEqual(listed(reply), eligible ? ["Test.A"] : []);
 			// A record dated the position. Without one, the member shows anyway.
@@ -223,8 +174,8 @@ describe("s6ItCheck", () => {
 		});
 	}
 
-	it("lists the oldest first, a position with no record last, and each position on its own line", async (t) => {
-		serve(t, [
+	it("lists the oldest first, a position with no record last, and each position on its own line", async () => {
+		const reply = await check([
 			{ username: "Test.Unknown", secondaries: ["S6 Operations Staff IT"] },
 			{
 				username: "Test.Recent",
@@ -242,8 +193,6 @@ describe("s6ItCheck", () => {
 			},
 		]);
 
-		const reply = await s6ItCheck(now);
-
 		assert.deepEqual(listed(reply), [
 			"Test.Both",
 			"Test.Both",
@@ -251,65 +200,5 @@ describe("s6ItCheck", () => {
 			"Test.Unknown",
 		]);
 		assert.ok(reply.split("\n").at(-1)?.endsWith(noAssignment));
-	});
-
-	it("names the members whose milpac the API could not give, and lists the rest", async (t) => {
-		serve(t, [
-			["Test.Missing", () => new Response(null, { status: 404 })],
-			["Test.Down", () => new Response(null, { status: 500 })],
-			[
-				"Test.Garbled",
-				() => Response.json({ user: { username: "Test.Garbled" } }),
-			],
-			{
-				username: "Test.A",
-				secondaries: ["S6 Operations Staff IT"],
-				records: [["2024-06-01", "Assigned S6 Operations Staff IT"]],
-			},
-		]);
-
-		const reply = await s6ItCheck(now);
-
-		assert.deepEqual(listed(reply), ["Test.A"]);
-		const note = reply.split("\n").at(-1) ?? "";
-		assert.ok(note.startsWith(skippedNote));
-		for (const name of ["Test.Missing", "Test.Down", "Test.Garbled"])
-			assert.ok(note.includes(name), name);
-	});
-
-	for (const [name, roster, want] of [
-		[
-			"a roster the API fails to give",
-			new Response(null, { status: 500 }),
-			lookupFailed,
-		],
-		[
-			"a roster the bot can't read",
-			Response.json({ profiles: [1] }),
-			lookupFailed,
-		],
-		["a roster with no members", Response.json({ profiles: {} }), emptyRoster],
-		[
-			"a roster search that finds nothing",
-			new Response(null, { status: 404 }),
-			emptyRoster,
-		],
-	] as const) {
-		it(`answers ${name} with its own text`, async (t) => {
-			serve(t, roster);
-
-			assert.equal(await s6ItCheck(now), want);
-		});
-	}
-
-	it("fetches milpacs side by side, ten at most", async (t) => {
-		const flight = serve(
-			t,
-			Array.from({ length: 25 }, (_, i) => ({ username: `Test.${i}` })),
-		);
-
-		await s6ItCheck(now);
-
-		assert.equal(flight.peak, 10);
 	});
 });

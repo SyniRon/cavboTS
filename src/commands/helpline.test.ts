@@ -15,13 +15,8 @@ describe("helpline", () => {
 		const reply: InteractionReplyOptions = helplineReply("111");
 
 		assert.match(reply.content ?? "", /<@111>/);
-		// An empty parse list would show the mention without notifying.
-		const mentions = reply.allowedMentions;
-		assert.ok(
-			!mentions ||
-				mentions.parse?.includes("users") ||
-				mentions.users?.includes("111"),
-		);
+		// The client blocks mentions by default, so the reply must let this one through.
+		assert.deepEqual(reply.allowedMentions?.users, ["111"]);
 	});
 
 	// Building the mention unconditionally would post a broken "<@>".

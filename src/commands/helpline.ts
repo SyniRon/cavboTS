@@ -4,6 +4,7 @@ import {
 	SlashCommandBuilder,
 } from "discord.js";
 import { log } from "../log.ts";
+import { cavYellow } from "./replies.ts";
 import type { Command } from "./types.ts";
 
 // Wording approved by GenStaff, reproduced verbatim.
@@ -95,7 +96,7 @@ const card: APIEmbed = {
 				`## ${header}\n${resources.map(entry).join("\n\n")}`,
 		)
 		.join("\n\n"),
-	color: 0xfbcc29, // Cav yellow
+	color: cavYellow,
 	footer: { text: "These organizations are independent of 7Cav." },
 };
 
@@ -103,6 +104,8 @@ export function helplineReply(targetId: string | null) {
 	return {
 		content: targetId ? `<@${targetId}> ${helplineIntro}` : helplineIntro,
 		embeds: [card],
+		// The client blocks mentions by default, so the addressed member is let through.
+		allowedMentions: { users: targetId ? [targetId] : [] },
 	} satisfies InteractionReplyOptions;
 }
 

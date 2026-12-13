@@ -4,7 +4,12 @@ import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
 import { log } from "./log.ts";
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+// Replies repeat member input and forum names, so nothing pings unless a
+// reply lets it through.
+const client = new Client({
+	intents: [GatewayIntentBits.Guilds],
+	allowedMentions: { parse: [] },
+});
 
 function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 	const listener = (...args: ClientEvents[Name]) =>

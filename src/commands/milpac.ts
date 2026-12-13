@@ -4,20 +4,14 @@ import {
 	type LookupMiss,
 	type Milpac,
 	profileUrl,
+	serviceRecordTypes,
 } from "../cavApi.ts";
+import { months, timeSince } from "../time.ts";
+import { cavYellow, failureReplies } from "./replies.ts";
 import type { Command } from "./types.ts";
 
 export const milpacNotFound = (userId: string) =>
 	`❌ <@${userId}> doesn't have a milpac linked to their Discord account. Double-check that you picked the right user, or ask them to link their Discord on the forums.`;
-export const lookupFailed =
-	"❌ Couldn't get that from the 7Cav API. Try again in a few minutes.";
-export const milpacUnreadable =
-	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown.";
-
-export const failureReplies = {
-	failed: lookupFailed,
-	unreadable: milpacUnreadable,
-} satisfies Record<Exclude<LookupMiss, "not_found">, string>;
 
 const rosters: Record<string, string> = {
 	ROSTER_TYPE_COMBAT: "Active Duty",
@@ -28,48 +22,12 @@ const rosters: Record<string, string> = {
 	ROSTER_TYPE_PAST_MEMBERS: "Past Members",
 };
 
-const months = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
-
 // 15JAN2023
 function dateStamp(at: Date) {
 	const day = String(at.getUTCDate()).padStart(2, "0");
 	return `${day}${months[at.getUTCMonth()]}${at.getUTCFullYear()}`;
 }
 
-// Calendar time from `from` to `to`, as "1 year, 2 months, 3 days".
-export function timeSince(from: Date, to: Date) {
-	let years = to.getUTCFullYear() - from.getUTCFullYear();
-	let monthCount = to.getUTCMonth() - from.getUTCMonth();
-	let days = to.getUTCDate() - from.getUTCDate();
-	if (days < 0) {
-		monthCount--;
-		// Day 0 of `to`'s month is the last day of the month before it.
-		days += new Date(
-			Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 0),
-		).getUTCDate();
-	}
-	if (monthCount < 0) {
-		years--;
-		monthCount += 12;
-	}
-	const parts = (
-		[
-			[years, "year"],
-			[monthCount, "month"],
-			[days, "day"],
-		] as const
-	)
-		.filter(([count]) => count > 0)
-		.map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`);
-	return parts.join(", ") || "0 days";
-}
-
-const serviceRecordTypes = new Set([
-	"RECORD_TYPE_ASSIGNMENT",
-	"RECORD_TYPE_TRANSFER",
-	"RECORD_TYPE_ELOA",
-	"RECORD_TYPE_DISCHARGE",
-]);
 const serviceWords = [
 	"Retired",
 	"ELOA",
@@ -114,9 +72,8 @@ export function milpacReply(
 	now: Date,
 	userId: string,
 ) {
-	if (lookup === "not_found")
-		// The mention names the member without pinging them.
-		return { content: milpacNotFound(userId), allowedMentions: { parse: [] } };
+	// The mention names the member. The client's mention default keeps it from pinging them.
+	if (lookup === "not_found") return { content: milpacNotFound(userId) };
 	if (typeof lookup === "string") return { content: failureReplies[lookup] };
 	const milpac = lookup;
 
@@ -160,7 +117,7 @@ export function milpacReply(
 				title: `${milpac.rank.rankFull} ${milpac.realName}`,
 				url: profileUrl(milpac),
 				fields: fields.filter((field) => field !== false),
-				color: 0xfbcc29, // Cav yellow
+				color: cavYellow,
 				thumbnail: { url: milpac.rank.rankImageUrl },
 				image: { url: milpac.uniformUrl },
 			},
