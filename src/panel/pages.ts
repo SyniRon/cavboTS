@@ -1,9 +1,12 @@
+import { html } from "hono/html";
 import type { changeLog } from "../db/schema.ts";
 import type { Refusal } from "../immuneRoles.ts";
-import { type Html, html } from "./html.ts";
 
 // The panel's pages, ported from the Go panel's templates with its look
 // (deprecated/PRODUCT.md, Look).
+
+// Hono's html tag escapes every value but another html result.
+export type Html = ReturnType<typeof html>;
 
 // A guild role as the panel reads it from discord.js, @everyone left out.
 export type Role = {

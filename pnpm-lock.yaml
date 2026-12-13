@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      '@hono/node-server':
+        specifier: ^2.1.11
+        version: 2.1.11(hono@5.0.2)
       arktype:
         specifier: 3.0.6
         version: 3.0.6
@@ -175,6 +178,9 @@ importers:
       drizzle-orm:
         specifier: 1.0.0-rc.6
         version: 1.0.0-rc.6(@electric-sql/pglite@0.6.3)(arktype@3.0.6)(postgres@4.3.0)
+      hono:
+        specifier: ^5.0.2
+        version: 5.0.2
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -296,6 +302,12 @@ packages:
 
   '@electric-sql/pglite@0.6.3':
     resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
+
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: ^4 || ^5.0.0-0
 
   '@sapphire/async-queue@1.5.5':
     resolution: {integrity: sha512-cvGzxbba6sav2zZkH8GPf2oGk9yYoD5qrNWdu9fRehifgnFZJMV+nuy2nON2roRO4yQQ+v7MK/Pktl/HgfsUXg==}
@@ -616,6 +628,10 @@ packages:
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
+  hono@5.0.2:
+    resolution: {integrity: sha512-vaAqPgcBs82Oe037YZbFX8gzufCZ6iUQWuRRbAdOI1Gw2CWXaJ0Ytdi0BAFyiKfMn6t7HimkOWtpldE9ne547w==}
+    engines: {node: '>=22.12.0'}
+
   lodash.snakecase@4.1.1:
     resolution: {integrity: sha512-QZ1d4xoBHYUeuouhEq3lk3Uq7ldgyFXGBhg04+oRLnIz8o9T65Eh+8YdroUwn846zchkA9yDsDl5CVVaV2nqYw==}
 
@@ -755,6 +771,10 @@ snapshots:
 
   '@electric-sql/pglite@0.6.3': {}
 
+  '@hono/node-server@2.1.11(hono@5.0.2)':
+    dependencies:
+      hono: 5.0.2
+
   '@sapphire/async-queue@1.5.5': {}
 
   '@sapphire/shapeshift@4.0.0':
@@ -868,6 +888,8 @@ snapshots:
       postgres: 4.3.0
 
   fast-deep-equal@3.1.3: {}
+
+  hono@5.0.2: {}
 
   lodash.snakecase@4.1.1: {}
 

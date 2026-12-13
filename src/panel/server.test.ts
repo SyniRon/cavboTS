@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 import { changeLog } from "../db/schema.ts";
@@ -154,12 +154,12 @@ async function scene(t: TestContext) {
 		};
 		return { go, signIn };
 	};
-	return { db, forum, clock, browser };
+	return { db, forum, clock, browser, origin };
 }
 
 describe("the panel", () => {
 	it("signs a forum user in and comes back to the page they asked for", async (t) => {
-		const { browser } = await scene(t);
+		const { browser, origin } = await scene(t);
 		const b = browser();
 		const asked = await b.go("/settings?x=1");
 		assert.equal(asked.status, 303);
@@ -168,6 +168,21 @@ describe("the panel", () => {
 		const back = await b.signIn(admin, "/settings?x=1");
 		assert.equal(back.status, 303);
 		assert.equal(back.location, "/settings?x=1");
+		// A proxy may forward a form chunked, with no Content-Length.
+		const chunked = await new Promise<number | undefined>((resolve, reject) => {
+			const req = request(`${origin}/auth/start`, {
+				method: "POST",
+				headers: {
+					"Sec-Fetch-Site": "same-origin",
+					"Content-Type": "application/x-www-form-urlencoded",
+					"Transfer-Encoding": "chunked",
+				},
+			});
+			req.on("response", (res) => resolve(res.resume().statusCode));
+			req.on("error", reject);
+			req.end("next=%2Fsettings");
+		});
+		assert.equal(chunked, 303);
 		const page = await b.go("/settings?x=1");
 		assert.equal(page.status, 200);
 		assert.ok(page.body.includes(admin.username));
@@ -256,6 +271,21 @@ describe("the panel", () => {
 			roleIds: ["10"],
 			version: 1,
 		});
+	});
+
+	it("lets a browser keep a static file until the file changes", async (t) => {
+		const { origin } = await scene(t);
+		const url = `${origin}/static/page-bg2-c1.png`;
+		const first = await fetch(url);
+		assert.equal(first.status, 200);
+		await first.arrayBuffer();
+		const tag = first.headers.get("etag") ?? "";
+		assert.ok(tag);
+		const kept = await fetch(url, { headers: { "If-None-Match": tag } });
+		assert.equal(kept.status, 304);
+		const changed = await fetch(url, { headers: { "If-None-Match": '"old"' } });
+		assert.equal(changed.status, 200);
+		await changed.arrayBuffer();
 	});
 
 	it("keeps the session while the forum is down, and ends it when the forum refuses the token or two hours pass", async (t) => {
