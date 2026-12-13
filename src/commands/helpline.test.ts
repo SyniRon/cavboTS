@@ -16,7 +16,12 @@ describe("helpline", () => {
 
 		assert.match(reply.content ?? "", /<@111>/);
 		// An empty parse list would show the mention without notifying.
-		assert.equal(reply.allowedMentions, undefined);
+		const mentions = reply.allowedMentions;
+		assert.ok(
+			!mentions ||
+				mentions.parse?.includes("users") ||
+				mentions.users?.includes("111"),
+		);
 	});
 
 	// Building the mention unconditionally would post a broken "<@>".
