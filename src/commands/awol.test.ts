@@ -11,12 +11,11 @@ import {
 	awolPages,
 	awolReport,
 	daysAwol,
-	emptyRoster,
 	loasUnread,
 	skippedNote,
 	tiers,
 } from "./awol.ts";
-import { lookupFailed } from "./replies.ts";
+import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
 
 // UTC day numbers, so a leave reads as dates.
@@ -99,6 +98,7 @@ function loa(
 		startDate,
 		endDate,
 		state,
+		reviewReason: "LOA_REVIEW_REASON_UNSPECIFIED",
 	};
 }
 
@@ -236,7 +236,7 @@ describe("awolReport", () => {
 	});
 
 	for (const [name, roster, want] of [
-		["an empty roster", { profiles: {} }, emptyRoster("S1")],
+		["an empty roster", { profiles: {} }, noTroopers("S1")],
 		["an unreadable roster", "unreadable", rosterUnreadable],
 		["a failed lookup", "failed", lookupFailed],
 	] as const) {

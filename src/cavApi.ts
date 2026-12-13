@@ -95,6 +95,8 @@ const Loas = type({
 		startDate: "string",
 		endDate: "string",
 		state: "string",
+		// The rule a needs-review LOA tripped, or a placeholder on any other.
+		reviewReason: "string",
 	}).array(),
 });
 export type Loa = (typeof Loas.infer)["loas"][number];
@@ -105,11 +107,19 @@ export type Loa = (typeof Loas.infer)["loas"][number];
 export const getLoas = (endedSince: Date) =>
 	get(`loas?endedSince=${endedSince.toISOString().slice(0, 10)}`, Loas);
 
+// Every open and upcoming LOA, and the needs-review LOAs posted in the 14
+// days before the API's UTC today.
+export const getCurrentLoas = () => get("loas", Loas);
+
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
 	const id = /\/\d+\/(\d+)\.jpg/.exec(milpac.uniformUrl)?.[1];
 	return id && `https://7cav.us/rosters/profile/${id}`;
 }
+
+// An LOA thread's forum address, or undefined when its thread ID doesn't read.
+export const threadUrl = (threadId: string) =>
+	/^\d+$/.test(threadId) ? `https://7cav.us/threads/${threadId}/` : undefined;
 
 // Runs `fn` on every item, at most 10 at a time to spare the API, keeping
 // the items' order.

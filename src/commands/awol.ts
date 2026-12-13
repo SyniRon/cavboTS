@@ -9,17 +9,15 @@ import {
 	profileUrl,
 	type Roster,
 	searchRosterByPosition,
+	threadUrl,
 } from "../cavApi.ts";
 import { db } from "../db/index.ts";
 import { log } from "../log.ts";
+import { dayMs, isoDay, utcDay, utcDayOf } from "../time.ts";
 import { type Line, listPages, sendPages } from "./pagedList.ts";
-import { lookupFailed } from "./replies.ts";
+import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
 import type { Command } from "./types.ts";
-
-const dayMs = 86_400_000;
-// A day is a UTC calendar date, counted from the epoch.
-const utcDay = (at: Date | number) => Math.floor(+at / dayMs);
 
 // The forum asks for a post at least once every 7 days.
 const requiredDays = 7;
@@ -47,20 +45,6 @@ export function daysAwol(
 	return Math.max(0, accountable - requiredDays);
 }
 
-// A UTC date and time in `form` as a UTC day, or undefined when it doesn't
-// read. The round trip refuses a date such as 2026-02-30, which Date.parse
-// moves into March.
-function utcDayOf(text: string, form: RegExp) {
-	if (!form.test(text)) return undefined;
-	const iso = text.replace(" ", "T");
-	const at = Date.parse(iso.length === 10 ? iso : `${iso}Z`);
-	if (Number.isNaN(at) || !new Date(at).toISOString().startsWith(iso))
-		return undefined;
-	return utcDay(at);
-}
-
-// An LOA's YYYY-MM-DD date.
-const isoDay = (date: string) => utcDayOf(date, /^\d{4}-\d{2}-\d{2}$/);
 // The forum's "2026-05-15 13:04:05", in UTC.
 const lastPostDay = (date: string) =>
 	utcDayOf(date, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
@@ -126,9 +110,6 @@ export type AwolReport = {
 	loasRead: boolean;
 };
 
-export const emptyRoster = (position: string) =>
-	`❌ No troopers found for "${escapeMarkdown(position)}". The position may have no current members, or the bot may not know its format. Formats it knows: \`2/B/1-7\`, \`Reservist\`, \`S1\`.`;
-
 export type AwolLookups = {
 	searchRosterByPosition: typeof searchRosterByPosition;
 	getLoas: typeof getLoas;
@@ -147,7 +128,7 @@ export async function awolReport(
 	if (roster === "unreadable") return rosterUnreadable;
 	if (typeof roster === "string") return lookupFailed;
 	const members = Object.values(roster.profiles);
-	if (members.length === 0) return emptyRoster(position);
+	if (members.length === 0) return noTroopers(position);
 
 	const loasRead = typeof loas !== "string";
 	if (!loasRead) log.error("awol_loas_unread", { position, miss: loas });
@@ -237,9 +218,6 @@ const tierOf = (row: AwolRow) =>
 			: row.daysAwol > 7
 				? tiers.over7
 				: tiers.under8;
-
-const threadUrl = (threadId: string) =>
-	/^\d+$/.test(threadId) ? `https://7cav.us/threads/${threadId}/` : undefined;
 
 // A row's LOA tags, each with its thread when the thread ID reads.
 const tagsOf = (row: AwolRow) =>
