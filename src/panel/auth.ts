@@ -183,10 +183,10 @@ export function forumClient(config: PanelConfig, fetcher: typeof fetch) {
 						Accept: "application/json",
 					},
 				});
-				if (res.status === 401) return { outcome: "expired" };
-				if (res.status === 403) return { outcome: "refused" };
 				if (!res.ok) {
 					await res.body?.cancel();
+					if (res.status === 401) return { outcome: "expired" };
+					if (res.status === 403) return { outcome: "refused" };
 					return {
 						outcome: "unavailable",
 						err: `userinfo answered ${res.status}`,

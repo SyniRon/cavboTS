@@ -597,7 +597,11 @@ export function panelHandler(deps: PanelDeps) {
 			if (res.headersSent) return void res.end();
 			// The fault can come after a write, so the page never says nothing
 			// changed.
-			const retry = returnPath((url && askedFor(req, url)) || settingsPath);
+			// A callback's address holds a code it can't use again.
+			const retry =
+				url?.pathname === "/auth/callback"
+					? "/"
+					: returnPath((url && askedFor(req, url)) || settingsPath);
 			errorAt(
 				res,
 				500,
