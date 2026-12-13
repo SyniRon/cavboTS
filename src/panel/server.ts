@@ -12,6 +12,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
+import type { Change } from "../db/schema.ts";
 import type { PanelConfig } from "../env.ts";
 import {
 	immuneRoleChanges,
@@ -153,10 +154,18 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			immuneRoleChanges(db),
 		]);
 		const byId = new Map(roles.map((r) => [r.id, r]));
-		const names = (value: unknown) =>
-			(Array.isArray(value) ? value.map(String) : []).map(
-				(id) => byId.get(id)?.name ?? id,
-			);
+		const ids = (value: unknown) =>
+			Array.isArray(value) ? value.map(String) : [];
+		const nameOf = (id: string) => byId.get(id)?.name ?? id;
+		// By ID, since two roles can share a name.
+		const diff = (value: Change | undefined) => {
+			const before = ids(value?.before);
+			const after = ids(value?.after);
+			return {
+				added: after.filter((id) => !before.includes(id)).map(nameOf),
+				removed: before.filter((id) => !after.includes(id)).map(nameOf),
+			};
+		};
 		return {
 			version: stored.version,
 			immune: stored.roleIds,
@@ -181,8 +190,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				id: c.id,
 				by: c.forumUsername,
 				at: c.at.toISOString(),
-				before: names(c.diff.immune_roles?.before),
-				after: names(c.diff.immune_roles?.after),
+				...diff(c.diff.immune_roles),
 			})),
 		};
 	}

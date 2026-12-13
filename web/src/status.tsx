@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { PanelError } from "./api.ts";
 import { Block, PageTitle } from "./console.tsx";
-import { Signin } from "./signin.tsx";
+import { isCause, Signin } from "./signin.tsx";
 
 // The page for a call the panel didn't answer with success. A 401 shows the
 // sign-in in place, and the sign-in comes back to this address.
@@ -16,7 +16,12 @@ export function PanelErrorView({ error }: ErrorComponentProps) {
 	const { href } = useLocation();
 	const status = error instanceof PanelError ? error.status : 0;
 	if (status === 401 && error instanceof PanelError)
-		return <Signin cause={error.signinCause} next={href} />;
+		return (
+			<Signin
+				cause={isCause(error.signinCause) ? error.signinCause : undefined}
+				next={href}
+			/>
+		);
 	if (status === 403) return <NoAccess />;
 	const [title, message] =
 		status === 502

@@ -48,10 +48,11 @@ const Dot = ({ colour }: { colour: string | null | undefined }) => (
 export function Settings() {
 	const { data } = useSuspenseQuery(settingsQuery);
 	const queryClient = useQueryClient();
-	// The roles in the picker, once the admin changes them.
-	const [picked, setPicked] = useState<string[]>();
+	// The admin's change, with the version it started from, so a save over
+	// someone else's answers stale.
+	const [draft, setDraft] = useState<{ version: number; roleIds: string[] }>();
 	const [refusal, setRefusal] = useState<Refusal>();
-	const value = picked ?? data.immune;
+	const value = draft?.roleIds ?? data.immune;
 	const roles = new Map(
 		[...data.choices, ...data.unavailable].map((r) => [r.id, r]),
 	);
@@ -62,12 +63,19 @@ export function Settings() {
 		mutationFn: saveImmuneRoles,
 		throwOnError: true,
 		onSuccess: async (result, { roleIds }) => {
-			// A stale save keeps the picker, and the page takes the version
-			// now stored, so saving again goes through.
+			if ("refused" in result) {
+				setRefusal(result.refused);
+				// A stale save keeps the picker and takes the version now
+				// stored, so saving again goes through.
+				if (result.refused === "stale") {
+					const fresh = await queryClient.fetchQuery(settingsQuery);
+					setDraft({ version: fresh.version, roleIds });
+				}
+				return;
+			}
 			await queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey });
-			if ("refused" in result) return setRefusal(result.refused);
 			setRefusal(undefined);
-			setPicked(undefined);
+			setDraft(undefined);
 			notifications.show({
 				color: "green",
 				title: "Saved.",
@@ -88,7 +96,10 @@ export function Settings() {
 				<form
 					onSubmit={(e) => {
 						e.preventDefault();
-						save.mutate({ version: data.version, roleIds: value });
+						save.mutate({
+							version: draft?.version ?? data.version,
+							roleIds: value,
+						});
 					}}
 				>
 					<Block
@@ -111,7 +122,10 @@ export function Settings() {
 								inputWrapperOrder={["label", "input", "description"]}
 								data={data.choices.map((r) => ({ value: r.id, label: r.name }))}
 								value={value}
-								onChange={setPicked}
+								onChange={(roleIds) =>
+									setDraft({ version: draft?.version ?? data.version, roleIds })
+								}
+								readOnly={save.isPending}
 								searchable
 								selectFirstOptionOnChange
 								nothingFoundMessage="No match."
@@ -127,7 +141,7 @@ export function Settings() {
 									const note = notes.get(id);
 									return (
 										<Pill
-											withRemoveButton
+											withRemoveButton={!save.isPending}
 											onRemove={onRemove}
 											removeButtonProps={{
 												"aria-label": `Remove ${nameOf(id)} from the immune roles`,
@@ -155,35 +169,33 @@ export function Settings() {
 							className="changes"
 							defaultValue={data.changes.slice(0, 1).map((c) => String(c.id))}
 						>
-							{data.changes.map((c) => {
-								const added = c.after.filter((n) => !c.before.includes(n));
-								const removed = c.before.filter((n) => !c.after.includes(n));
-								return (
-									<Accordion.Item key={c.id} value={String(c.id)}>
-										<Accordion.Control>
-											<span className="who">{c.by}</span>
-											<time dateTime={c.at}>{zulu(new Date(c.at))}</time>
-										</Accordion.Control>
-										<Accordion.Panel>
-											{added.length || removed.length ? (
-												<dl className="diff">
-													<dt>immune roles</dt>
-													<dd>
-														{added.map((n) => (
-															<ins key={n}>+ {n}</ins>
-														))}
-														{removed.map((n) => (
-															<del key={n}>{n}</del>
-														))}
-													</dd>
-												</dl>
-											) : (
-												<span className="off">No field changed.</span>
-											)}
-										</Accordion.Panel>
-									</Accordion.Item>
-								);
-							})}
+							{data.changes.map(({ added, removed, ...c }) => (
+								<Accordion.Item key={c.id} value={String(c.id)}>
+									<Accordion.Control>
+										<span className="who">{c.by}</span>
+										<time dateTime={c.at}>{zulu(new Date(c.at))}</time>
+									</Accordion.Control>
+									<Accordion.Panel>
+										{added.length || removed.length ? (
+											<dl className="diff">
+												<dt>immune roles</dt>
+												<dd>
+													{added.map((n, i) => (
+														// biome-ignore lint/suspicious/noArrayIndexKey: two roles can share a name
+														<ins key={i}>+ {n}</ins>
+													))}
+													{removed.map((n, i) => (
+														// biome-ignore lint/suspicious/noArrayIndexKey: two roles can share a name
+														<del key={i}>{n}</del>
+													))}
+												</dd>
+											</dl>
+										) : (
+											<span className="off">No field changed.</span>
+										)}
+									</Accordion.Panel>
+								</Accordion.Item>
+							))}
 						</Accordion>
 					) : (
 						<div className="block-row">

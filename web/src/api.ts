@@ -1,15 +1,28 @@
-import { queryOptions } from "@tanstack/react-query";
+import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { hc } from "hono/client";
-import type { Cause, PanelApi } from "../../src/panel/server.ts";
+import type { PanelApi } from "../../src/panel/server.ts";
 
 const api = hc<PanelApi>("/api");
 
+// A failed call shows its page with Try again, so nothing retries on its
+// own. The panel never refetches behind the admin's back, as its pages
+// never reloaded themselves.
+export const queryClient = new QueryClient({
+	defaultOptions: {
+		queries: {
+			retry: false,
+			refetchOnWindowFocus: false,
+			refetchOnReconnect: false,
+		},
+	},
+});
+
 // A call the panel answered with something but success. A 401 asks the
-// browser to sign in again, for `signinCause`.
+// browser to sign in again, with the cause the panel gave.
 export class PanelError extends Error {
 	readonly status: number;
-	readonly signinCause?: Cause;
-	constructor(status: number, signinCause?: Cause) {
+	readonly signinCause?: string;
+	constructor(status: number, signinCause?: string) {
 		super(`The panel answered ${status}`);
 		this.status = status;
 		this.signinCause = signinCause;
@@ -20,12 +33,23 @@ async function failed(res: {
 	status: number;
 	json(): Promise<unknown>;
 }): Promise<never> {
-	const body = res.status === 401 ? await res.json().catch(() => ({})) : {};
+	if (res.status !== 401) throw new PanelError(res.status);
+	// The session is over, so the rail stops naming its user. A session
+	// call that is still fetching ends with no user anyway, and resetting it
+	// would cancel it.
+	await queryClient.resetQueries({
+		queryKey: ["session"],
+		fetchStatus: "idle",
+	});
+	const body = await res.json().catch(() => undefined);
 	const cause =
-		typeof body === "object" && body && "cause" in body
-			? (body.cause as Cause)
+		typeof body === "object" &&
+		body !== null &&
+		"cause" in body &&
+		typeof body.cause === "string"
+			? body.cause
 			: undefined;
-	throw new PanelError(res.status, cause);
+	throw new PanelError(401, cause);
 }
 
 export const frameQuery = queryOptions({

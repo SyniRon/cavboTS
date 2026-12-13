@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
 	createRootRouteWithContext,
 	createRoute,
@@ -6,16 +6,11 @@ import {
 	Outlet,
 	redirect,
 } from "@tanstack/react-router";
-import { frameQuery, sessionQuery, settingsQuery } from "./api.ts";
+import { frameQuery, queryClient, sessionQuery, settingsQuery } from "./api.ts";
 import { Console } from "./console.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
 import { NoAccess, NotFound, PanelErrorView } from "./status.tsx";
-
-// A failed call shows its page with Try again, so nothing retries on its own.
-export const queryClient = new QueryClient({
-	defaultOptions: { queries: { retry: false } },
-});
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 	beforeLoad: ({ context }) => context.queryClient.ensureQueryData(frameQuery),

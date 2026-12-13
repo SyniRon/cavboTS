@@ -39,7 +39,7 @@ const notes = {
 
 export type SigninSearch = { cause?: Cause; next?: string };
 
-const isCause = (value: unknown): value is Cause =>
+export const isCause = (value: unknown): value is Cause =>
 	typeof value === "string" && Object.hasOwn(notes, value);
 
 export const signinSearch = (

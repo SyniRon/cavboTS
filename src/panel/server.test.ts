@@ -251,8 +251,8 @@ describe("the panel", () => {
 		const { browser, db } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
-		// A form another site posts needs no preflight, so it is the one that
-		// can arrive.
+		// The cross-site check covers the API too, for a body of a form's
+		// content type.
 		const save = await b.go("/api/immune-roles", {
 			method: "PUT",
 			headers: { "Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain" },
@@ -273,7 +273,7 @@ describe("the panel", () => {
 		const settings = (await b.go("/api/settings")).json();
 		assert.equal(settings.version, 1);
 		assert.deepEqual(settings.immune, ["10"]);
-		assert.deepEqual(settings.changes[0].after, ["Command Staff"]);
+		assert.deepEqual(settings.changes[0].added, ["Command Staff"]);
 
 		const stale = await b.save(0, ["11"]);
 		assert.equal(stale.status, 409);
