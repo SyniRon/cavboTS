@@ -52,7 +52,8 @@ const landingRoute = createRoute({
 const settingsRoute = createRoute({
 	getParentRoute: () => sessionRoute,
 	path: "/settings",
-	loader: ({ context }) => context.queryClient.ensureQueryData(settingsQuery),
+	// Fresh on every load, Try again included.
+	loader: ({ context }) => context.queryClient.fetchQuery(settingsQuery),
 	component: Settings,
 });
 

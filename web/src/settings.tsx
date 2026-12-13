@@ -18,9 +18,12 @@ import type { Refusal } from "../../src/immuneRoles.ts";
 import { saveImmuneRoles, settingsQuery } from "./api.ts";
 import { Block, Note, PageTitle } from "./console.tsx";
 
-const refusals: Record<Refusal, string> = {
+// "overtaken" is a stale save from a page with no change of its own.
+const refusals: Record<Refusal | "overtaken", string> = {
 	stale:
 		"Someone saved the immune roles after you opened this page, so your changes were not saved. Their save is at the top of the change log. Your roles are still in the picker. Save again to keep them.",
+	overtaken:
+		"Someone saved the immune roles after you opened this page, so nothing was saved. The picker shows their roles now.",
 	ineligible: "One of those roles cannot be an immune role. Choose again.",
 	unchanged: "Those are already the immune roles, so nothing was saved.",
 };
@@ -51,7 +54,7 @@ export function Settings() {
 	// The admin's change, with the version it started from, so a save over
 	// someone else's answers stale.
 	const [draft, setDraft] = useState<{ version: number; roleIds: string[] }>();
-	const [refusal, setRefusal] = useState<Refusal>();
+	const [refusal, setRefusal] = useState<keyof typeof refusals>();
 	const value = draft?.roleIds ?? data.immune;
 	const roles = new Map(
 		[...data.choices, ...data.unavailable].map((r) => [r.id, r]),
@@ -66,11 +69,12 @@ export function Settings() {
 			if ("refused" in result) {
 				// Nothing was saved, so a failed refresh shows its error page.
 				const fresh = await queryClient.fetchQuery(settingsQuery);
-				setRefusal(result.refused);
+				if (result.refused !== "stale") return setRefusal(result.refused);
 				// A stale draft takes the version now stored, so saving it again
 				// goes through. With no draft the picker shows the new roles.
-				if (result.refused === "stale")
-					setDraft((d) => d && { version: fresh.version, roleIds });
+				if (!draft) return setRefusal("overtaken");
+				setRefusal("stale");
+				setDraft({ version: fresh.version, roleIds });
 				return;
 			}
 			setRefusal(undefined);
