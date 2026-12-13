@@ -3,6 +3,7 @@ import {
 	MessageFlags,
 	SlashCommandBuilder,
 } from "discord.js";
+import { months } from "../time.ts";
 import type { Command } from "./types.ts";
 
 export const dateNeedsTime =
@@ -12,7 +13,6 @@ export const invalidTime =
 	"❌ Invalid time; must be HHMM in Zulu (e.g. 2300 or 2300z)";
 
 const day = 24 * 60 * 60 * 1000;
-const months = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 
 // Midnight of a DDMMMYY date in 20xx, as epoch ms. 31FEB26 is refused, not rolled into March.
 function parseDate(text: string) {

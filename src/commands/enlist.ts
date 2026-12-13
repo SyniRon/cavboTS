@@ -1,4 +1,5 @@
 import { type InteractionReplyOptions, SlashCommandBuilder } from "discord.js";
+import { cavYellow } from "./replies.ts";
 import type { Command } from "./types.ts";
 
 // The infographic names this address only as pixels, so the card carries it as a link too.
@@ -13,7 +14,7 @@ const enlistReply = {
 		{
 			title: "Enlistment Process",
 			description: `Start your application at [7cav.us/enlist](${enlistFormUrl}).\nThe steps below show what to expect.`,
-			color: 0xfbcc29, // Cav yellow
+			color: cavYellow,
 			image: { url: infographicUrl },
 		},
 	],

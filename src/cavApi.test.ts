@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
-import { getMilpacByDiscordId, getMilpacByGamertag } from "./cavApi.ts";
+import {
+	fetchEach,
+	getMilpacByDiscordId,
+	getMilpacByGamertag,
+} from "./cavApi.ts";
 import { env } from "./env.ts";
 
 const milpac = {
@@ -108,4 +112,26 @@ describe("getMilpacByDiscordId", () => {
 			assert.equal(await getMilpacByDiscordId("111"), want);
 		});
 	}
+});
+
+describe("fetchEach", () => {
+	it("runs 10 at a time and keeps the items' order", async () => {
+		const items = Array.from({ length: 25 }, (_, i) => i);
+		let inFlight = 0;
+		let peak = 0;
+
+		const got = await fetchEach(items, async (i) => {
+			peak = Math.max(peak, ++inFlight);
+			// Later items finish first, so order comes from the index, not from timing.
+			await new Promise((resolve) => setTimeout(resolve, 25 - i));
+			inFlight--;
+			return i * 2;
+		});
+
+		assert.equal(peak, 10);
+		assert.deepEqual(
+			got,
+			items.map((i) => i * 2),
+		);
+	});
 });

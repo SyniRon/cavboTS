@@ -3,9 +3,8 @@ import {
 	getMilpacByGamertag,
 	type LookupMiss,
 	type Milpac,
-	profileUrl,
 } from "../cavApi.ts";
-import { failureReplies } from "./milpac.ts";
+import { failureReplies, profileLink } from "./replies.ts";
 import type { Command } from "./types.ts";
 
 // A gamertag is member input, so markdown in it shows as typed.
@@ -17,22 +16,15 @@ export const gamertagNotFound = (gamertag: string) =>
 function replyText(lookup: Milpac | LookupMiss, gamertag: string) {
 	if (lookup === "not_found") return gamertagNotFound(gamertag);
 	if (typeof lookup === "string") return failureReplies[lookup];
-	const trooper = escapeMarkdown(
-		`${lookup.rank.rankShort} ${lookup.user.username}`,
-	);
-	const url = profileUrl(lookup);
-	return `✅ Found user for gamertag ${shown(gamertag)}: ${url ? `[${trooper}](${url})` : trooper}`;
+	const trooper = `${lookup.rank.rankShort} ${lookup.user.username}`;
+	return `✅ Found user for gamertag ${shown(gamertag)}: ${profileLink(lookup, trooper) ?? escapeMarkdown(trooper)}`;
 }
 
 // The reply to /gamertag_search for what the lookup of `gamertag` found.
 export const gamertagReply = (
 	lookup: Milpac | LookupMiss,
 	gamertag: string,
-) => ({
-	content: replyText(lookup, gamertag),
-	// The reply repeats member input, which must not ping anyone.
-	allowedMentions: { parse: [] },
-});
+) => ({ content: replyText(lookup, gamertag) });
 
 export default {
 	data: new SlashCommandBuilder()

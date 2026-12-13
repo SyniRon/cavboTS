@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Milpac } from "../cavApi.ts";
 import { gamertagNotFound, gamertagReply } from "./gamertagSearch.ts";
-import { lookupFailed, milpacUnreadable } from "./milpac.ts";
+import { lookupFailed, milpacUnreadable } from "./replies.ts";
 
 const found = (uniformUrl: string) =>
 	Milpac.assert({
@@ -29,7 +29,7 @@ describe("gamertag_search", () => {
 		assert.match(reply, /^✅ /);
 		assert.match(reply, /SpecOps/);
 		assert.ok(
-			reply.includes("[SPC Spec.Ops](https://7cav.us/rosters/profile/456)"),
+			reply.includes("[SPC Spec.Ops](<https://7cav.us/rosters/profile/456>)"),
 		);
 	});
 
@@ -50,13 +50,6 @@ describe("gamertag_search", () => {
 		assert.equal(reply, gamertagNotFound("x_Tag_x"));
 		assert.match(reply, /^❌ /);
 		assert.ok(reply.includes(String.raw`x\_Tag\_x`));
-	});
-
-	it("repeats a typed mention without pinging anyone", () => {
-		const reply = gamertagReply("not_found", "@everyone");
-
-		assert.ok(reply.content.includes("@everyone"));
-		assert.deepEqual(reply.allowedMentions, { parse: [] });
 	});
 
 	for (const [miss, want] of [

@@ -1,12 +1,11 @@
 import { SlashCommandBuilder } from "discord.js";
+import { type ServiceHistory, serviceRecordTypes } from "../cavApi.ts";
+import { timeSince } from "../time.ts";
 import {
-	getServiceHistory,
-	profileUrl,
-	type ServiceHistory,
-	searchRosterByPosition,
-} from "../cavApi.ts";
-import { log } from "../log.ts";
-import { lookupFailed, timeSince } from "./milpac.ts";
+	type RosterLookups,
+	rosterReport,
+	sendMessages,
+} from "./rosterReport.ts";
 import type { Command } from "./types.ts";
 
 export const departments = [
@@ -25,26 +24,6 @@ export const departments = [
 ] as const;
 type Department = (typeof departments)[number];
 
-// The command reads milpac records typed by hand, so its answer can be wrong.
-export const disclaimer =
-	"⚠️ This command cannot be made completely accurate. Please check the output carefully.";
-export const rosterUnreadable =
-	"❌ The 7Cav API sent a roster the bot can't read, so it can't check it.";
-export const emptyRoster = (department: Department) =>
-	`❌ The 7Cav API sent an empty ${department} roster. A department always has members, so try again in a few minutes.`;
-export const eligibleHeading = (department: Department) =>
-	`The following ${department} members are eligible for AFSM:`;
-export const noneEligible = (department: Department) =>
-	`No ${department} members found eligible for AFSM`;
-export const skipped = (count: number) =>
-	`⚠️ Skipped ${count} ${count === 1 ? "member" : "members"} the bot couldn't check`;
-
-const serviceRecordTypes = new Set([
-	"RECORD_TYPE_ASSIGNMENT",
-	"RECORD_TYPE_TRANSFER",
-	"RECORD_TYPE_ELOA",
-	"RECORD_TYPE_DISCHARGE",
-]);
 // Words of records that take a member out of the regiment.
 const relevantWords = ["ELOA", "Discharge", "Retired"];
 // A relevant record that ends service. "Relieved" counts only on a record
@@ -95,88 +74,30 @@ export function afsmSince(
 	return lastAward ?? start;
 }
 
-// Runs `fn` on every item, at most `limit` at a time, keeping the items' order.
-async function mapLimit<T, R>(
-	items: readonly T[],
-	limit: number,
-	fn: (item: T) => Promise<R>,
-) {
-	const out: R[] = [];
-	// The workers share one iterator, so each item goes to exactly one of them.
-	const queue = items.entries();
-	const worker = async () => {
-		for (const [i, item] of queue) out[i] = await fn(item);
-	};
-	await Promise.all(Array.from({ length: limit }, worker));
-	return out;
-}
-
-// The reply to /afsm for `department` at `now`. A member whose milpac can't
-// be read is skipped and counted, and the rest are still checked.
-export async function afsmReply(
+// The messages that answer /afsm for `department` at `now`.
+export function afsmReply(
 	department: Department,
 	now: Date,
-	lookups: {
-		searchRosterByPosition: typeof searchRosterByPosition;
-		getServiceHistory: typeof getServiceHistory;
-	} = { searchRosterByPosition, getServiceHistory },
+	lookups?: RosterLookups,
 ) {
-	const roster = await lookups.searchRosterByPosition(department);
-	if (roster === "unreadable") return rosterUnreadable;
-	if (typeof roster === "string") return lookupFailed;
-	const members = Object.values(roster.profiles);
-	if (members.length === 0) {
-		log.error("afsm_roster_empty", { department });
-		return emptyRoster(department);
-	}
-
-	// A member holding the department as their primary position is excluded.
-	const candidates = members.filter(
-		(member) =>
-			member.secondaries.some((position) =>
-				position.positionTitle.includes(department),
-			) && !member.primary.positionTitle.includes(department),
+	return rosterReport(
+		{
+			department,
+			award: "AFSM",
+			// A member holding the department as their primary position is excluded.
+			candidate: (member) =>
+				member.secondaries.some((position) =>
+					position.positionTitle.includes(department),
+				) && !member.primary.positionTitle.includes(department),
+			lines: (_, history) => {
+				const since = afsmSince(history, department, now);
+				return since
+					? [{ at: since.getTime(), detail: `(${timeSince(since, now)})` }]
+					: [];
+			},
+		},
+		lookups,
 	);
-	// Each milpac fetch takes about a second and a department can have 50
-	// candidates, so they run in parallel, 10 at a time to spare the API.
-	const checked = await mapLimit(candidates, 10, async (member) => {
-		const { username } = member.user;
-		const history = await lookups.getServiceHistory(username);
-		if (typeof history === "string") {
-			log.error("afsm_member_skipped", { department, username, miss: history });
-			return "skipped";
-		}
-		const since = afsmSince(history, department, now);
-		if (!since) return undefined;
-		const url = profileUrl(member);
-		if (!url) {
-			log.error("afsm_member_skipped", {
-				department,
-				username,
-				uniformUrl: member.uniformUrl,
-			});
-			return "skipped";
-		}
-		return { username, url, since };
-	});
-
-	const eligible = checked
-		.filter((result) => typeof result === "object")
-		.toSorted((a, b) => a.since.getTime() - b.since.getTime());
-	const skippedCount = checked.filter((result) => result === "skipped").length;
-	return [
-		disclaimer,
-		eligible.length > 0
-			? eligibleHeading(department)
-			: noneEligible(department),
-		...eligible.map(
-			(member) =>
-				`[${member.username}](<${member.url}>) (${timeSince(member.since, now)})`,
-		),
-		skippedCount > 0 && skipped(skippedCount),
-	]
-		.filter((line) => line !== false)
-		.join("\n");
 }
 
 export default {
@@ -199,6 +120,6 @@ export default {
 		const department = departments.find((name) => name === choice);
 		// Discord sends only one of the choices.
 		if (!department) throw new Error(`unknown department ${choice}`);
-		await interaction.editReply(await afsmReply(department, new Date()));
+		await sendMessages(interaction, await afsmReply(department, new Date()));
 	},
 } satisfies Command;
