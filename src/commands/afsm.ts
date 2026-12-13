@@ -37,7 +37,7 @@ export const eligibleHeading = (department: Department) =>
 export const noneEligible = (department: Department) =>
 	`No ${department} members found eligible for AFSM`;
 export const skipped = (count: number) =>
-	`⚠️ ${count} ${count === 1 ? "member" : "members"} skipped because the bot couldn't read their milpac`;
+	`⚠️ Skipped ${count} ${count === 1 ? "member" : "members"} the bot couldn't check`;
 
 const serviceRecordTypes = new Set([
 	"RECORD_TYPE_ASSIGNMENT",
