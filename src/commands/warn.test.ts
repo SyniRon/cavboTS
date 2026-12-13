@@ -18,7 +18,7 @@ import {
 } from "discord.js";
 import { sql } from "drizzle-orm";
 import type { Database } from "../db/index.ts";
-import { warnings } from "../db/schema.ts";
+import { immuneRoles, warnings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
 import {
@@ -26,6 +26,7 @@ import {
 	alreadyRemoved,
 	botRefused,
 	cantPost,
+	immuneRefused,
 	noticeStale,
 	notPermitted,
 	notPosted,
@@ -112,7 +113,11 @@ const rows = (db: Database) => db.select().from(warnings);
 
 // A member as the interaction sends it raw, or as discord.js caches it,
 // where the roles include @everyone.
-const memberOf = (roles: string[], permissions: bigint, cached = false) =>
+const memberOf = (
+	roles: readonly string[],
+	permissions: bigint,
+	cached = false,
+) =>
 	cached
 		? {
 				roles: {
@@ -124,6 +129,7 @@ const memberOf = (roles: string[], permissions: bigint, cached = false) =>
 
 type Target = {
 	bot?: boolean;
+	roles?: readonly string[];
 	permissions?: bigint;
 	inServer?: boolean;
 	cached?: boolean;
@@ -147,7 +153,7 @@ async function warn(sc: Scene, reason: string, who: Target = {}) {
 			getMember: () =>
 				who.inServer === false
 					? null
-					: memberOf([], who.permissions ?? 0n, who.cached),
+					: memberOf(who.roles ?? [], who.permissions ?? 0n, who.cached),
 			getString: () => reason,
 		},
 		deferReply: async () => {},
@@ -243,7 +249,8 @@ describe("/warn", () => {
 		}
 	});
 
-	it("refuses a bot and an admin, and saves nothing", async (t) => {
+	it("refuses a bot, an admin and an immune role's holder, and saves nothing", async (t) => {
+		const immuneRole = "650";
 		for (const [who, phrase] of [
 			[{ bot: true }, botRefused],
 			[{ permissions: PermissionFlagsBits.Administrator }, adminRefused],
@@ -251,8 +258,13 @@ describe("/warn", () => {
 				{ permissions: PermissionFlagsBits.Administrator, cached: true },
 				adminRefused,
 			],
+			[{ roles: [modRole, immuneRole] }, immuneRefused],
+			[{ roles: [immuneRole], cached: true }, immuneRefused],
 		] as const) {
 			const sc = await scene(t);
+			await sc.db
+				.insert(immuneRoles)
+				.values({ roleIds: [immuneRole], version: 1 });
 			assertReply(await warn(sc, "Reason", who), "❌", phrase);
 			assert.deepEqual(await rows(sc.db), []);
 			assert.deepEqual(sc.sent, []);

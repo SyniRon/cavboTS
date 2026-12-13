@@ -19,6 +19,7 @@ import {
 import { eq } from "drizzle-orm";
 import { type Database, db } from "../db/index.ts";
 import { warnings } from "../db/schema.ts";
+import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { mayUseCommand } from "./commandPermissions.ts";
 import type { Command } from "./types.ts";
@@ -29,9 +30,6 @@ import type { Command } from "./types.ts";
 export const warnName = "warn";
 // Short enough that an /infractions reply of 2000 characters holds several.
 export const reasonLimit = 200;
-
-// Immune roles (GLOSSARY.md): /warn refuses their holders.
-export const immuneRoleIds: readonly string[] = [];
 
 const noticeColor = 0xf0b232;
 const removedColor = 0x4e5058;
@@ -69,7 +67,11 @@ const permissionsOf = (member: AnyMember) =>
 
 // The refusal for warning `user`, or undefined when they can be warned.
 // Discord resolves the server owner with every permission, Administrator too.
-function refusalFor(user: User, member: AnyMember | null) {
+function refusalFor(
+	user: User,
+	member: AnyMember | null,
+	immuneRoleIds: readonly string[],
+) {
 	if (user.bot) return `❌ ${botRefused}`;
 	if (!member) return undefined;
 	const { Administrator } = PermissionFlagsBits;
@@ -132,7 +134,12 @@ export async function runWarn(
 ) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	const user = interaction.options.getUser("member", true);
-	const refusal = refusalFor(user, interaction.options.getMember("member"));
+	const { roleIds } = await readImmuneRoles(database);
+	const refusal = refusalFor(
+		user,
+		interaction.options.getMember("member"),
+		roleIds,
+	);
 	if (refusal) return interaction.editReply(refusal);
 
 	const [warning] = await database

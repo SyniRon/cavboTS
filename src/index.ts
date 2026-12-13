@@ -1,9 +1,11 @@
+import type { Server } from "node:http";
 import { Client, type ClientEvents, GatewayIntentBits } from "discord.js";
 import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
 import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
 import { log } from "./log.ts";
+import { startPanel } from "./panel/server.ts";
 
 // Replies repeat member input and forum names, so nothing pings unless a
 // reply lets it through.
@@ -23,10 +25,27 @@ function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 
 for (const event of events) listen(event);
 
+// The panel reads the roles from discord.js's cache, which the Guilds intent
+// keeps current.
+const roles = () =>
+	client.guilds.cache
+		.get(env.guildId)
+		?.roles.cache.filter((role) => role.id !== env.guildId)
+		.map(({ id, name, colors, position, managed }) => ({
+			id,
+			name,
+			color: colors.primaryColor,
+			position,
+			managed,
+		}));
+
+let panel: Server | undefined;
+
 // Node as PID 1 in a container ignores SIGTERM unless it has a handler.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
 		log.info("shutting_down", { signal });
+		panel?.close();
 		await client.destroy();
 		await db.$client.end();
 		process.exit(0);
@@ -35,4 +54,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 // A database that cannot be reached or migrated stops the bot before login.
 await migrateDatabase();
+if (env.panel)
+	panel = await startPanel({
+		config: env.panel,
+		db,
+		roles,
+		version: env.version,
+	});
 await client.login(env.discordToken);

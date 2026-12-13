@@ -342,8 +342,8 @@ _Avoid_: infraction (MEE6's word, kept only in command and button names),
 strike.
 
 **Immune role**:
-A role whose holders `/warn` refuses. The list is in the bot's code, so a
-change ships in a release.
+A role whose holders `/warn` refuses. A panel admin sets the immune roles on
+the Settings page.
 _Avoid_: protected role, exempt role.
 
 ## Temporary voice channels
@@ -618,8 +618,8 @@ _Avoid_: forbidden page, access denied page, 403 page.
 
 **Settings page**:
 The panel page where a panel admin sets the guild-wide settings that belong
-to no hub: the rank roles, the recording roles, the AO roles, the Foxhole
-group and the Joiners groups.
+to no hub: the rank roles, the recording roles, the immune roles, the AO
+roles, the Foxhole group and the Joiners groups.
 _Avoid_: admin page, config page, preferences.
 
 **Rail**:
