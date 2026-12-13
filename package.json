@@ -11,9 +11,10 @@
 		"start": "node src/index.ts",
 		"check": "tsc && biome check",
 		"fix": "biome check --write",
-		"test": "node --test"
+		"test": "node --env-file=.env.test --test"
 	},
 	"dependencies": {
+		"arktype": "3.0.6",
 		"discord.js": "^14.28.1"
 	},
 	"devDependencies": {

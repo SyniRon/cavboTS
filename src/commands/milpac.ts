@@ -1,0 +1,184 @@
+import { type APIEmbedField, SlashCommandBuilder } from "discord.js";
+import {
+	getMilpacByDiscordId,
+	type LookupMiss,
+	type Milpac,
+} from "../cavApi.ts";
+import type { Command } from "./types.ts";
+
+export const milpacNotFound =
+	"❌ No milpac is linked to that member's Discord account. Check you picked the right member.";
+export const lookupFailed =
+	"❌ Couldn't get that from the 7Cav API. Try again in a few minutes.";
+export const milpacUnreadable =
+	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown. The problem has been reported.";
+
+const missReplies = {
+	not_found: milpacNotFound,
+	failed: lookupFailed,
+	unreadable: milpacUnreadable,
+} satisfies Record<LookupMiss, string>;
+
+const rosters: Record<string, string> = {
+	ROSTER_TYPE_COMBAT: "Active Duty",
+	ROSTER_TYPE_RESERVE: "Reserves",
+	ROSTER_TYPE_ELOA: "Extended Leave of Absence",
+	ROSTER_TYPE_WALL_OF_HONOR: "Wall of Honor",
+	ROSTER_TYPE_ARLINGTON: "Arlington National Cemetery",
+	ROSTER_TYPE_PAST_MEMBERS: "Past Members",
+};
+
+const months = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
+
+// 15JAN2023
+function dateStamp(at: Date) {
+	const day = String(at.getUTCDate()).padStart(2, "0");
+	return `${day}${months[at.getUTCMonth()]}${at.getUTCFullYear()}`;
+}
+
+// Calendar time from `from` to `to`, as "1 year, 2 months, 3 days".
+export function timeSince(from: Date, to: Date) {
+	let years = to.getUTCFullYear() - from.getUTCFullYear();
+	let monthCount = to.getUTCMonth() - from.getUTCMonth();
+	let days = to.getUTCDate() - from.getUTCDate();
+	if (days < 0) {
+		monthCount--;
+		// Day 0 of `to`'s month is the last day of the month before it.
+		days += new Date(
+			Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 0),
+		).getUTCDate();
+	}
+	if (monthCount < 0) {
+		years--;
+		monthCount += 12;
+	}
+	const parts = (
+		[
+			[years, "year"],
+			[monthCount, "month"],
+			[days, "day"],
+		] as const
+	)
+		.filter(([count]) => count > 0)
+		.map(([count, unit]) => `${count} ${unit}${count === 1 ? "" : "s"}`);
+	return parts.join(", ") || "0 days";
+}
+
+const serviceRecordTypes = new Set([
+	"RECORD_TYPE_ASSIGNMENT",
+	"RECORD_TYPE_TRANSFER",
+	"RECORD_TYPE_ELOA",
+	"RECORD_TYPE_DISCHARGE",
+]);
+const serviceWords = [
+	"Retired",
+	"ELOA",
+	"Discharge",
+	"Returned",
+	"Enlisted",
+	"Reinstated",
+];
+const leaveWords = ["Retired", "Placed on ELOA", "Discharge"];
+
+// Milliseconds of active service at `now`. A join opens a period and the next
+// leave closes it. A join inside an open period changes nothing, and so does
+// a leave outside one. A period still open runs to `now`.
+export function serviceMs(records: Readonly<Milpac["records"]>, now: Date) {
+	const events = records
+		.filter(
+			(record) =>
+				serviceRecordTypes.has(record.recordType) &&
+				serviceWords.some((word) => record.recordDetails.includes(word)),
+		)
+		.map((record) => ({
+			at: record.recordDate.getTime(),
+			leave: leaveWords.some((word) => record.recordDetails.includes(word)),
+		}))
+		.sort((a, b) => a.at - b.at);
+
+	let total = 0;
+	let openedAt: number | undefined;
+	for (const { at, leave } of events) {
+		if (!leave) openedAt ??= at;
+		else if (openedAt !== undefined) {
+			total += at - openedAt;
+			openedAt = undefined;
+		}
+	}
+	return openedAt === undefined ? total : total + now.getTime() - openedAt;
+}
+
+// The reply to /milpac at `now`, for what the lookup found.
+export function milpacReply(lookup: Milpac | LookupMiss, now: Date) {
+	if (typeof lookup === "string") return { content: missReplies[lookup] };
+	const milpac = lookup;
+
+	const promoted = milpac.promotionDate ?? milpac.joinDate;
+	const active = new Date(now.getTime() - serviceMs(milpac.records, now));
+	const secondaries = milpac.secondaries.map(
+		(position) => position.positionTitle,
+	);
+	const fields: (APIEmbedField | false)[] = [
+		{ name: "Username", value: milpac.user.username },
+		// Most troopers play on PC and have no console gamertag.
+		milpac.consoleGamertag !== "" && {
+			name: "Gamertag",
+			value: milpac.consoleGamertag,
+		},
+		{ name: "Roster", value: rosters[milpac.roster] ?? milpac.roster },
+		{ name: "Primary Position", value: milpac.primary.positionTitle },
+		secondaries.length > 0 && {
+			name: "Secondary Positions",
+			value: secondaries.join("\n"),
+		},
+		{
+			name: "Rank",
+			value: [
+				`${milpac.rank.rankFull} (${milpac.rank.rankShort})`,
+				`Promoted: ${dateStamp(promoted)}`,
+				`Time Since Promotion: ${timeSince(promoted, now)}`,
+			].join("\n"),
+		},
+		{
+			name: "Time in Service",
+			value: [
+				`Initial Enlist Date: ${dateStamp(milpac.joinDate)}`,
+				`Time Spent Active: ${timeSince(active, now)}`,
+			].join("\n"),
+		},
+	];
+	// The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
+	const milpacId = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
+
+	return {
+		embeds: [
+			{
+				title: `${milpac.rank.rankFull} ${milpac.realName}`,
+				url: milpacId && `https://7cav.us/rosters/profile/${milpacId}`,
+				fields: fields.filter((field) => field !== false),
+				color: 0xfbcc29, // Cav yellow
+				thumbnail: { url: milpac.rank.rankImageUrl },
+				image: { url: milpac.uniformUrl },
+			},
+		],
+	};
+}
+
+export default {
+	data: new SlashCommandBuilder()
+		.setName("milpac")
+		.setDescription("Return the user's Milpac")
+		.addUserOption((option) =>
+			option
+				.setName("user")
+				.setDescription("Username to use for Milpac.")
+				.setRequired(true),
+		),
+
+	async execute(interaction) {
+		await interaction.deferReply();
+		const user = interaction.options.getUser("user", true);
+		const lookup = await getMilpacByDiscordId(user.id);
+		await interaction.editReply(milpacReply(lookup, new Date()));
+	},
+} satisfies Command;

@@ -1,0 +1,76 @@
+import { type ArkErrors, type } from "arktype";
+import { env } from "./env.ts";
+import { log } from "./log.ts";
+
+// Why a 7Cav API lookup has no answer to show.
+export type LookupMiss = "not_found" | "failed" | "unreadable";
+
+// The API writes each date as YYYY-MM-DD. new Date reads that form as UTC midnight.
+const isoDay = type("string.date.iso.date").pipe((day) => new Date(day));
+
+const Position = type({ positionTitle: "string" });
+
+// The fields of a milpac that the bot reads. The API sends every key, with
+// empty strings and empty lists rather than leaving a key out.
+export const Milpac = type({
+	user: { username: "string" },
+	consoleGamertag: "string",
+	rank: { rankShort: "string", rankFull: "string", rankImageUrl: "string" },
+	realName: "string",
+	uniformUrl: "string",
+	roster: "string",
+	primary: Position,
+	secondaries: Position.array(),
+	records: type({
+		recordType: "string",
+		recordDetails: "string",
+		recordDate: isoDay,
+	}).array(),
+	joinDate: isoDay,
+	// Empty for a trooper never promoted.
+	promotionDate: isoDay.or(type("''").pipe(() => undefined)),
+});
+export type Milpac = typeof Milpac.infer;
+
+export const getMilpacByDiscordId = (discordId: string) =>
+	get(`milpac/discord/${encodeURIComponent(discordId)}`, Milpac);
+
+const parseJson = type("string.json.parse");
+
+async function get<T>(
+	path: string,
+	schema: (data: unknown) => T | ArkErrors,
+): Promise<T | LookupMiss> {
+	const started = performance.now();
+	const latency = () => Math.trunc(performance.now() - started);
+	let response: Response;
+	let body: string;
+	try {
+		response = await fetch(`${env.cavApiOrigin}/api/v1/${path}`, {
+			headers: { Authorization: `Bearer ${env.cavApiToken}` },
+			signal: AbortSignal.timeout(5000),
+		});
+		body = await response.text();
+	} catch (err) {
+		log.error("cav_api_failed", { path, latency_ms: latency(), err });
+		return "failed";
+	}
+
+	const call = { path, status: response.status, latency_ms: latency() };
+	if (response.status === 404) {
+		log.info("cav_api_call", call);
+		return "not_found";
+	}
+	if (!response.ok) {
+		log.error("cav_api_failed", call);
+		return "failed";
+	}
+	const json = parseJson(body);
+	const out = json instanceof type.errors ? json : schema(json);
+	if (out instanceof type.errors) {
+		log.error("cav_api_unreadable", { ...call, problems: out.summary });
+		return "unreadable";
+	}
+	log.info("cav_api_call", call);
+	return out;
+}
