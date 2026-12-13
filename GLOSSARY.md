@@ -342,8 +342,8 @@ _Avoid_: infraction (MEE6's word, kept only in command and button names),
 strike.
 
 **Immune role**:
-A role whose holders `/warn` refuses, set by a panel admin in the Settings
-page's Warnings section.
+A role whose holders `/warn` refuses. The list is in the bot's code, so a
+change ships in a release.
 _Avoid_: protected role, exempt role.
 
 ## Temporary voice channels

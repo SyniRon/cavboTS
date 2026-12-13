@@ -3,11 +3,13 @@ import awol from "./awol.ts";
 import enlist from "./enlist.ts";
 import gamertagSearch from "./gamertagSearch.ts";
 import helpline from "./helpline.ts";
+import infractions from "./infractions.ts";
 import loa from "./loa.ts";
 import milpac from "./milpac.ts";
 import ping from "./ping.ts";
 import s6ItCheck from "./s6ItCheck.ts";
 import type { Command } from "./types.ts";
+import warn from "./warn.ts";
 import zulu from "./zulu.ts";
 
 // Every slash command the bot has. On login the bot makes the guild's
@@ -18,9 +20,11 @@ export const commands: Command[] = [
 	enlist,
 	gamertagSearch,
 	helpline,
+	infractions,
 	loa,
 	milpac,
 	ping,
 	s6ItCheck,
+	warn,
 	zulu,
 ];
