@@ -20,7 +20,7 @@ Node 26 runs the `.ts` files directly (type stripping). There is no build step. 
 
 ## Required environment variables
 
-`DISCORD_TOKEN` and `GUILD_ID`, read in `src/env.ts`. See `.env.example`.
+`DISCORD_TOKEN`, `GUILD_ID` and `BEARER` (the 7Cav API token), read in `src/env.ts`. See `.env.example`. `pnpm test` reads placeholders from `.env.test`.
 
 ## Architecture
 

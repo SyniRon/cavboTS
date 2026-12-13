@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      arktype:
+        specifier: 3.0.6
+        version: 3.0.6
       discord.js:
         specifier: ^14.28.1
         version: 14.28.1
@@ -421,6 +424,10 @@ packages:
     resolution: {integrity: sha512-Xfe6rpCTxSxfbswi/W/Pz7zp1WWSNn4A0eW4mLkQUewCrXXtMj31lCg+iQyTkh/CkusZSq9eDflu7tjEDXUY6g==}
     engines: {node: '>=v14.0.0', npm: '>=7.0.0'}
 
+  arktype@3.0.6:
+    resolution: {integrity: sha512-LQRqvx5U2fatyrH9EPCqtv38UFfWAn83jWb7zBjg7ijVJuOuYMdp/qf3yZjaltHI7mnqf84p1pYOM089yKQr2Q==}
+    hasBin: true
+
   discord-api-types@0.38.62:
     resolution: {integrity: sha512-HaBNBR5/IexJZg4Cvehcvf4jJ1d/0eXkPz0B+qeDTDcgG8t3UAqzRq2Ve9FaJbSbGPHliAAYMEwakSOB0fM79Q==}
 
@@ -642,6 +649,8 @@ snapshots:
     optional: true
 
   '@vladfrangu/async_event_emitter@2.4.7': {}
+
+  arktype@3.0.6: {}
 
   discord-api-types@0.38.62: {}
 

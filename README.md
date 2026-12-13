@@ -14,8 +14,8 @@ You need Node 26 and pnpm (`npm install --global pnpm`).
 1. In the [Discord Developer Portal](https://discord.com/developers/applications),
    make an application with a bot. Invite the bot to a test server with the
    `bot` and `applications.commands` scopes.
-2. Copy `.env.example` to `.env`. Set `DISCORD_TOKEN` and `GUILD_ID` (your
-   test server's ID).
+2. Copy `.env.example` to `.env`. Set `DISCORD_TOKEN`, `GUILD_ID` (your
+   test server's ID) and `BEARER` (a 7Cav API token).
 3. Run `pnpm install`, then `pnpm dev`. The bot restarts when you save a file.
 
 On login the bot makes the server's slash commands match the command list.
