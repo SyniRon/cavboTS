@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import { getMilpacByDiscordId } from "./cavApi.ts";
+import { env } from "./env.ts";
 
 const milpac = {
 	user: { userId: "42", username: "Test.Trooper" },
@@ -61,7 +62,10 @@ describe("getMilpacByDiscordId", () => {
 			"2023-01-15T00:00:00.000Z",
 		);
 		assert.match(requests[0]?.url ?? "", /\/api\/v1\/milpac\/discord\/111$/);
-		assert.equal(requests[0]?.headers.get("authorization"), "Bearer test");
+		assert.equal(
+			requests[0]?.headers.get("authorization"),
+			`Bearer ${env.cavApiToken}`,
+		);
 	});
 
 	for (const [name, answer, want] of [

@@ -11,7 +11,7 @@ export const milpacNotFound =
 export const lookupFailed =
 	"❌ Couldn't get that from the 7Cav API. Try again in a few minutes.";
 export const milpacUnreadable =
-	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown. The problem has been reported.";
+	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown.";
 
 const missReplies = {
 	not_found: milpacNotFound,
