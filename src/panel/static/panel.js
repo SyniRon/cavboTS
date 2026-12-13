@@ -9,14 +9,7 @@
    load and hidden until the add control opens it. A row is shown when no
    tag carries its ID and its label contains the typed text. Choosing a row
    clones the picker's <template> into a tag; removing a tag re-offers the
-   row, when the row exists: an unavailable role has none. A picker with
-   data-options-from renders no rows of its own and copies them from the
-   <template> with that ID, so the Settings page's rank pickers share one
-   list of the guild's roles. A picker sends a change event each time its
-   tags change, and takes a panel:select event carrying the IDs it is to
-   hold, as the unsaved-edit block brings an edit back (issue #775). An ID
-   with no row, as an unavailable role has none, comes back only while a tag
-   still holds it. */
+   row, when the row exists: an unavailable role has none. */
 (function () {
   'use strict';
 
@@ -26,7 +19,6 @@
   var pickers = 0;
 
   function setUp(root) {
-    var single = root.hasAttribute('data-single');
     var tags = root.querySelector('[data-tags]');
     var add = root.querySelector('[data-add]');
     var search = root.querySelector('[data-search]');
@@ -35,9 +27,6 @@
     var empty = root.querySelector('[data-empty]');
     var none = root.querySelector('[data-none]');
     var blank = root.querySelector('[data-tag-template]');
-    var shared = root.hasAttribute('data-options-from') &&
-      document.getElementById(root.getAttribute('data-options-from'));
-    if (shared) { list.appendChild(shared.content.cloneNode(true)); }
     var rows = Array.from(list.querySelectorAll('[data-option]'));
     var prefix = 'picker' + (++pickers) + '-';
     // active is the row the arrow keys point at, an index into the rows
@@ -104,14 +93,8 @@
       add.setAttribute('aria-expanded', 'false');
     }
 
-    // changed tells whoever listens, as the unsaved-edit block does, that
-    // the tags changed.
-    function changed() {
-      root.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
     // tagFor makes a tag for the row from the picker's template and adds
-    // it. A single picker drops its earlier tag first. The label goes in
+    // it. The label goes in
     // each [data-label]: the one the tag shows, and the one in its remove
     // control's name, which the template already ends with the set the
     // picker edits.
@@ -127,21 +110,12 @@
         dot.classList.remove('dot--none');
         dot.style.background = colour;
       }
-      if (single) {
-        tags.querySelectorAll('[data-tag]').forEach(function (old) { old.remove(); });
-      }
       tags.appendChild(tag);
     }
 
     // choose makes a tag for the row and hides the row.
     function choose(row) {
       tagFor(row);
-      changed();
-      if (single) {
-        close();
-        add.focus();
-        return;
-      }
       // A click leaves focus on the row, and hiding a focused row drops
       // focus out of the picker, which would close the search. Focus the
       // input first, then hide the row.
@@ -204,25 +178,9 @@
       var remove = e.target.closest('[data-remove]');
       if (!remove) { return; }
       remove.closest('[data-tag]').remove();
-      changed();
       refresh();
       close();
       add.focus();
-    });
-
-    // A panel:select makes the tags the IDs it carries, without moving
-    // focus.
-    root.addEventListener('panel:select', function (e) {
-      var ids = e.detail;
-      tags.querySelectorAll('[data-tag]').forEach(function (tag) {
-        if (ids.indexOf(tag.getAttribute('data-tag')) === -1) { tag.remove(); }
-      });
-      var held = selectedIDs();
-      ids.forEach(function (id) {
-        var row = rows.filter(function (r) { return r.getAttribute('data-option') === id; })[0];
-        if (!held[id] && row) { tagFor(row); }
-      });
-      refresh();
     });
 
     // The search draws over the page, so closing it moves nothing a press
@@ -259,15 +217,13 @@
   roots.forEach(setUp);
 })();
 
-/* A reload never sends a form again, ADR 0019 (issues #770 and #775). A
+/* A reload never sends a form again, ADR 0019 (issue #770). A
    page the panel renders in answer to a form names on <main> the address
    that shows it as it stands. The script puts that address in the tab in
    place of the form's history entry as the page loads. It adds no entry,
    so one Back still leaves the page. A reload, a Back or a Forward that
    loads the page again then loads that address by GET: it sends nothing
-   and shows no refusal note. The forum's 502 names the landing, and the
-   unsaved-edit block puts the page the form was sent from in its place
-   (issue #803). Without script the tab keeps the form's address, and a
+   and shows no refusal note. Without script the tab keeps the form's address, and a
    reload sends the form again after the browser asks. */
 (function () {
   'use strict';
