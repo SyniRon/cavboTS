@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
-import { getMilpacByDiscordId } from "./cavApi.ts";
+import { getMilpacByDiscordId, getMilpacByGamertag } from "./cavApi.ts";
 import { env } from "./env.ts";
 
 const milpac = {
@@ -47,6 +47,18 @@ function serve(t: TestContext, answer: () => Response) {
 	);
 	return requests;
 }
+
+describe("getMilpacByGamertag", () => {
+	it("asks for the gamertag as one path segment", async (t) => {
+		const requests = serve(t, () => Response.json(milpac));
+
+		assert.ok(typeof (await getMilpacByGamertag("a/b c?")) === "object");
+		assert.match(
+			requests[0]?.url ?? "",
+			/\/api\/v1\/milpac\/gamertag\/a%2Fb%20c%3F$/,
+		);
+	});
+});
 
 describe("getMilpacByDiscordId", () => {
 	it("reads the milpac, with its dates as UTC midnight", async (t) => {

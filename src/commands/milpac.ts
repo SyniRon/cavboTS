@@ -3,6 +3,7 @@ import {
 	getMilpacByDiscordId,
 	type LookupMiss,
 	type Milpac,
+	profileUrl,
 } from "../cavApi.ts";
 import type { Command } from "./types.ts";
 
@@ -13,7 +14,7 @@ export const lookupFailed =
 export const milpacUnreadable =
 	"❌ The 7Cav API sent a milpac the bot can't read, so it can't be shown.";
 
-const failureReplies = {
+export const failureReplies = {
 	failed: lookupFailed,
 	unreadable: milpacUnreadable,
 } satisfies Record<Exclude<LookupMiss, "not_found">, string>;
@@ -153,14 +154,11 @@ export function milpacReply(
 			].join("\n"),
 		},
 	];
-	// The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
-	const milpacId = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
-
 	return {
 		embeds: [
 			{
 				title: `${milpac.rank.rankFull} ${milpac.realName}`,
-				url: milpacId && `https://7cav.us/rosters/profile/${milpacId}`,
+				url: profileUrl(milpac),
 				fields: fields.filter((field) => field !== false),
 				color: 0xfbcc29, // Cav yellow
 				thumbnail: { url: milpac.rank.rankImageUrl },

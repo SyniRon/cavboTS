@@ -35,6 +35,15 @@ export type Milpac = typeof Milpac.infer;
 export const getMilpacByDiscordId = (discordId: string) =>
 	get(`milpac/discord/${encodeURIComponent(discordId)}`, Milpac);
 
+export const getMilpacByGamertag = (gamertag: string) =>
+	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
+
+// The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
+export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
+	const id = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
+	return id && `https://7cav.us/rosters/profile/${id}`;
+}
+
 const parseJson = type("string.json.parse");
 
 async function get<T>(
