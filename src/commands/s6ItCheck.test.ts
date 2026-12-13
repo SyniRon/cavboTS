@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
+import type { Roster } from "../cavApi.ts";
 import { log } from "../log.ts";
 import { lookupFailed, timeSince } from "./milpac.ts";
 import {
@@ -64,14 +65,19 @@ function serve(
 	for (const level of ["info", "error"] as const)
 		t.mock.method(log, level, () => {});
 	const milpacs = new Map<string, () => Response>();
-	const profiles: Record<string, { user: { username: string } }> = {};
+	const profiles: Roster["profiles"] = {};
 	if (Array.isArray(roster))
 		roster.forEach((entry, i) => {
 			const [username, answer] = Array.isArray(entry)
 				? entry
 				: [entry.username, () => Response.json(wire(entry))];
 			milpacs.set(username, answer);
-			profiles[String(i)] = { user: { username } };
+			profiles[String(i)] = {
+				user: { username },
+				uniformUrl: "",
+				primary: { positionTitle: "" },
+				secondaries: [],
+			};
 		});
 
 	const flight = { now: 0, peak: 0 };
