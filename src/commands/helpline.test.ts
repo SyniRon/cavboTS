@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { InteractionReplyOptions } from "discord.js";
 import { helplineReply, helplineSections } from "./helpline.ts";
 
 // The card as a member reads it, however it is split across embeds.
@@ -11,7 +12,11 @@ const resources = helplineSections.flatMap((section) => section.resources);
 describe("helpline", () => {
 	// A mention notifies only from the content, never from inside an embed.
 	it("mentions the member it addresses in the content", () => {
-		assert.match(helplineReply("111").content, /<@111>/);
+		const reply: InteractionReplyOptions = helplineReply("111");
+
+		assert.match(reply.content ?? "", /<@111>/);
+		// An empty parse list would show the mention without notifying.
+		assert.equal(reply.allowedMentions, undefined);
 	});
 
 	// Building the mention unconditionally would post a broken "<@>".
@@ -21,7 +26,9 @@ describe("helpline", () => {
 
 	// An ephemeral card would hide it from the member it addresses.
 	it("posts publicly", () => {
-		assert.equal("flags" in helplineReply("111"), false);
+		const reply: InteractionReplyOptions = helplineReply("111");
+
+		assert.equal(reply.flags, undefined);
 	});
 
 	for (const { name, url, contact, accessRoutes } of resources) {
@@ -33,7 +40,7 @@ describe("helpline", () => {
 	}
 
 	// Guards the loop above: with every contact gone it would pass by checking nothing.
-	it("carries a dial or text route for a crisis line", () => {
+	it("carries at least one dial or text route", () => {
 		assert.ok(resources.some((resource) => resource.contact));
 	});
 });

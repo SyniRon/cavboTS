@@ -1,9 +1,13 @@
-import { type APIEmbed, SlashCommandBuilder } from "discord.js";
+import {
+	type APIEmbed,
+	type InteractionReplyOptions,
+	SlashCommandBuilder,
+} from "discord.js";
 import { log } from "../log.ts";
 import type { Command } from "./types.ts";
 
 // Wording approved by GenStaff, reproduced verbatim.
-export const helplineIntro =
+const helplineIntro =
 	"This is a list of helpline links that may be useful to you. These are professionals who will be best able to assist you.";
 
 type Resource = {
@@ -71,7 +75,6 @@ export const helplineSections: readonly {
 	},
 ];
 
-// A resource's lines on the card, leaving out the routes it lacks.
 function entry({ name, url, blurb, contact, accessRoutes }: Resource) {
 	return [
 		`**[${name}](${url})**`,
@@ -96,13 +99,11 @@ const card: APIEmbed = {
 	footer: { text: "These organizations are independent of 7Cav." },
 };
 
-// Public, so the member it addresses can read it. The mention sits in the
-// content because a mention inside an embed never notifies.
 export function helplineReply(targetId: string | null) {
 	return {
 		content: targetId ? `<@${targetId}> ${helplineIntro}` : helplineIntro,
 		embeds: [card],
-	};
+	} satisfies InteractionReplyOptions;
 }
 
 // No default member permissions: a server setting restricts it, with no deploy.
@@ -117,12 +118,13 @@ export default {
 
 	async execute(interaction) {
 		const target = interaction.options.getUser("user");
-		if (target)
-			// Lets a jab made with the addressed form be found later. Loki only, never a metric label.
+		// Lets a jab made with the addressed form be found later. Loki only, never a metric label.
+		if (target) {
 			log.info("helpline_addressed", {
 				discord_id: interaction.user.id,
 				target_id: target.id,
 			});
+		}
 		await interaction.reply(helplineReply(target?.id ?? null));
 	},
 } satisfies Command;
