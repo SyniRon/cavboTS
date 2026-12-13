@@ -24,14 +24,23 @@ describe("zulu", () => {
 	});
 
 	// Expected instants are literals, so a parser that agrees with itself still fails.
-	for (const [name, at, time, date, want] of [
-		["a time still ahead is today", now, "2300", null, "2026-08-04T23:00Z"],
+	// The echo opens the reply so the member can check what the bot understood.
+	for (const [name, at, time, date, want, echo] of [
+		[
+			"a time still ahead is today",
+			now,
+			"2300",
+			null,
+			"2026-08-04T23:00Z",
+			"2300Z 04AUG26",
+		],
 		[
 			"a time gone by is tomorrow",
 			new Date("2026-08-04T23:30Z"),
 			"2300",
 			null,
 			"2026-08-05T23:00Z",
+			"2300Z 05AUG26",
 		],
 		[
 			"a time exactly now is tomorrow",
@@ -39,18 +48,48 @@ describe("zulu", () => {
 			"2300",
 			null,
 			"2026-08-05T23:00Z",
+			"2300Z 05AUG26",
 		],
-		["a past date stays past", now, "2300", "1MAY24", "2024-05-01T23:00Z"],
-		["canonical", now, "1830", "10NOV25", "2025-11-10T18:30Z"],
-		["lowercase month", now, "0000", "10nov25", "2025-11-10T00:00Z"],
-		["lowercase z suffix", now, "1830z", "10NOV25", "2025-11-10T18:30Z"],
-		["uppercase Z suffix", now, "1830Z", "10NOV25", "2025-11-10T18:30Z"],
+		[
+			"a past date stays past",
+			now,
+			"2300",
+			"1MAY24",
+			"2024-05-01T23:00Z",
+			"2300Z 01MAY24",
+		],
+		["canonical", now, "1830", "10NOV25", "2025-11-10T18:30Z", "1830Z 10NOV25"],
+		[
+			"lowercase month",
+			now,
+			"0000",
+			"10nov25",
+			"2025-11-10T00:00Z",
+			"0000Z 10NOV25",
+		],
+		[
+			"lowercase z suffix",
+			now,
+			"1830z",
+			"10NOV25",
+			"2025-11-10T18:30Z",
+			"1830Z 10NOV25",
+		],
+		[
+			"uppercase Z suffix",
+			now,
+			"1830Z",
+			"10NOV25",
+			"2025-11-10T18:30Z",
+			"1830Z 10NOV25",
+		],
 	] as const) {
 		it(`posts a given time in each viewer's zone: ${name}`, () => {
 			const reply = zuluReply(at, time, date);
 
 			const wanted = Date.parse(want);
 			assert.deepEqual(epochs(reply.content), { f: wanted, R: wanted });
+			assert.ok(reply.content?.startsWith(echo), reply.content);
 			assert.equal(reply.flags, undefined);
 		});
 	}
