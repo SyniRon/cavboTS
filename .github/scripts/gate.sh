@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # .github/scripts/gate.sh
 #
-# The CI gate. CI's build job runs this script, so a pass here is a pass in
+# The CI gate. CI's Gate job runs this script, so a pass here is a pass in
 # CI. Run it from anywhere in the repo before you push.
 
 set -euo pipefail
