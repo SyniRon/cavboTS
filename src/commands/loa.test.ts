@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import type { Loa, LookupMiss, Roster } from "../cavApi.ts";
 import { isoDay } from "../time.ts";
-import { emptyRoster } from "./awol.ts";
 import {
 	headings,
 	type LoaLookups,
@@ -11,9 +10,8 @@ import {
 	loaReport,
 	loasUnavailable,
 	otherRule,
-	reviewProblems,
 } from "./loa.ts";
-import { lookupFailed } from "./replies.ts";
+import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
 
 type Member = Roster["profiles"][string];
@@ -92,7 +90,13 @@ describe("loaReport", () => {
 	});
 
 	it("lists each needs-review LOA with its problem, and one whose rule has no phrase as one that can't be taken as written", async (t) => {
-		const reasons = [...reviewProblems.keys(), "LOA_REVIEW_REASON_NEW_RULE"];
+		// The rules the 7Cav API names.
+		const reasons = [
+			"LOA_REVIEW_REASON_DATES_UNREADABLE",
+			"LOA_REVIEW_REASON_END_BEFORE_START",
+			"LOA_REVIEW_REASON_TOO_LONG",
+			"LOA_REVIEW_REASON_NEW_RULE",
+		];
 		const out = await report(
 			t,
 			[member("A")],
@@ -101,10 +105,11 @@ describe("loaReport", () => {
 			),
 		);
 		assert.deepEqual(out.active, []);
-		assert.deepEqual(
-			out.reviews.map((r) => r.problem),
-			[...reviewProblems.values(), otherRule],
-		);
+		const problems = out.reviews.map((r) => r.problem);
+		// Each named rule has a phrase of its own.
+		assert.equal(new Set(problems.slice(0, 3)).size, 3);
+		assert.ok(!problems.slice(0, 3).includes(otherRule));
+		assert.equal(problems[3], otherRule);
 	});
 
 	it("lists no LOA whose Subject is not on the roster, nor an open one whose dates don't read", async (t) => {
@@ -140,18 +145,23 @@ describe("loaReport", () => {
 		assert.equal(out.active[0]?.profileUrl, undefined);
 	});
 
-	for (const [name, roster, loas, want] of [
-		["an empty roster", { profiles: {} }, "failed", emptyRoster("1-7")],
-		["an unreadable roster", "unreadable", [], rosterUnreadable],
-		["a failed roster lookup", "failed", [], lookupFailed],
-		["LOAs that can't be read", undefined, "not_found", loasUnavailable],
+	for (const [name, roster, want] of [
+		["an empty roster", { profiles: {} }, noTroopers("1-7")],
+		["an unreadable roster", "unreadable", rosterUnreadable],
+		["a failed roster lookup", "failed", lookupFailed],
 	] as const) {
-		it(`answers ${name} with its error reply`, async (t) => {
-			const lookups = serve(t, [member("A")], loas);
-			if (roster) lookups.searchRosterByPosition = async () => roster;
+		it(`answers ${name} with its error reply, without waiting on the LOAs`, async (t) => {
+			const lookups = serve(t, [], []);
+			lookups.searchRosterByPosition = async () => roster;
+			lookups.getCurrentLoas = () => new Promise(() => {});
 			assert.equal(await loaReport("1-7", lookups), want);
 		});
 	}
+
+	it("answers LOAs that can't be read with one error reply in place of the list", async (t) => {
+		const lookups = serve(t, [member("A")], "not_found");
+		assert.equal(await loaReport("1-7", lookups), loasUnavailable);
+	});
 });
 
 describe("loaPages", () => {

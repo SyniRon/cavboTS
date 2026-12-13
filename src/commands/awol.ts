@@ -15,7 +15,7 @@ import { db } from "../db/index.ts";
 import { log } from "../log.ts";
 import { dayMs, isoDay, utcDay, utcDayOf } from "../time.ts";
 import { type Line, listPages, sendPages } from "./pagedList.ts";
-import { lookupFailed } from "./replies.ts";
+import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
 import type { Command } from "./types.ts";
 
@@ -110,9 +110,6 @@ export type AwolReport = {
 	loasRead: boolean;
 };
 
-export const emptyRoster = (position: string) =>
-	`❌ No troopers found for "${escapeMarkdown(position)}". The position may have no current members, or the bot may not know its format. Formats it knows: \`2/B/1-7\`, \`Reservist\`, \`S1\`.`;
-
 export type AwolLookups = {
 	searchRosterByPosition: typeof searchRosterByPosition;
 	getLoas: typeof getLoas;
@@ -131,7 +128,7 @@ export async function awolReport(
 	if (roster === "unreadable") return rosterUnreadable;
 	if (typeof roster === "string") return lookupFailed;
 	const members = Object.values(roster.profiles);
-	if (members.length === 0) return emptyRoster(position);
+	if (members.length === 0) return noTroopers(position);
 
 	const loasRead = typeof loas !== "string";
 	if (!loasRead) log.error("awol_loas_unread", { position, miss: loas });

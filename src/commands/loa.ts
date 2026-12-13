@@ -8,15 +8,14 @@ import {
 import { db } from "../db/index.ts";
 import { log } from "../log.ts";
 import { dayMs, isoDay } from "../time.ts";
-import { emptyRoster } from "./awol.ts";
 import { type Line, listPages, sendPages } from "./pagedList.ts";
-import { lookupFailed } from "./replies.ts";
+import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
 import type { Command } from "./types.ts";
 
 // What a needs-review LOA's line says is wrong with it, for each rule the
 // 7Cav API names.
-export const reviewProblems = new Map([
+const reviewProblems = new Map([
 	["LOA_REVIEW_REASON_DATES_UNREADABLE", "dates can't be read"],
 	["LOA_REVIEW_REASON_END_BEFORE_START", "ends before it starts"],
 	["LOA_REVIEW_REASON_TOO_LONG", "runs more than 14 days"],
@@ -59,16 +58,17 @@ export async function loaReport(
 	position: string,
 	lookups: LoaLookups = { searchRosterByPosition, getCurrentLoas },
 ): Promise<LoaReport | string> {
-	const [roster, loas] = await Promise.all([
-		lookups.searchRosterByPosition(position),
-		lookups.getCurrentLoas(),
-	]);
+	// Both calls start at once, but a roster error answers without waiting
+	// on the LOA call.
+	const loasCall = lookups.getCurrentLoas();
+	const roster = await lookups.searchRosterByPosition(position);
 	if (roster === "unreadable") return rosterUnreadable;
 	if (typeof roster === "string") return lookupFailed;
 	const members = new Map(
 		Object.values(roster.profiles).map((m) => [m.user.userId, m]),
 	);
-	if (members.size === 0) return emptyRoster(position);
+	if (members.size === 0) return noTroopers(position);
+	const loas = await loasCall;
 	if (typeof loas === "string") {
 		log.error("loa_loas_unread", { position, miss: loas });
 		return loasUnavailable;
