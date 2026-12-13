@@ -1,4 +1,5 @@
 import { Client, type ClientEvents, GatewayIntentBits } from "discord.js";
+import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
 import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
@@ -27,8 +28,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
 		log.info("shutting_down", { signal });
 		await client.destroy();
+		await db.$client.end();
 		process.exit(0);
 	});
 }
 
+// A database that cannot be reached or migrated stops the bot before login.
+await migrateDatabase();
 await client.login(env.discordToken);

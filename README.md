@@ -15,7 +15,8 @@ You need Node 26 and pnpm (`npm install --global pnpm`).
    make an application with a bot. Invite the bot to a test server with the
    `bot` and `applications.commands` scopes.
 2. Copy `.env.example` to `.env`. Set `DISCORD_TOKEN`, `GUILD_ID` (your
-   test server's ID) and `BEARER` (a 7Cav API token).
+   test server's ID), `BEARER` (a 7Cav API token) and `BOT_DB_DSN` (a
+   Postgres 18 database the bot can own).
 3. Run `pnpm install`, then `pnpm dev`. The bot restarts when you save a file.
 
 On login the bot makes the server's slash commands match the command list.
@@ -44,6 +45,17 @@ error only to log it.
 2. Import it in `src/events/index.ts` and add it to the `events` array.
 3. If the event needs a gateway intent, add it to the `Client` in
    `src/index.ts`.
+
+## Change the database
+
+1. Add or change a table in `src/db/schema.ts`. Put it in the `bot` schema.
+2. Run `pnpm db:generate`. It writes a migration under `src/db/migrations/`.
+3. Commit both. The bot applies the migration when it starts.
+
+A migration only adds. A drop or a rename waits for the release after the one
+that stops using the old name, so the previous release still runs if a deploy
+rolls back. Tests get a migrated database from `testDatabase()` in
+`src/db/testing.ts`.
 
 ## Checks
 
