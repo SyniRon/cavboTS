@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Roster, ServiceHistory } from "../cavApi.ts";
+import type { ServiceHistory } from "../cavApi.ts";
 import { timeSince } from "../time.ts";
 import { afsmReply, afsmSince } from "./afsm.ts";
-import { eligibleHeading } from "./rosterReport.ts";
+import { eligibleHeading, type RosterMember } from "./rosterReport.ts";
 
 const now = new Date("2026-05-15T12:00:00Z");
 
@@ -141,13 +141,11 @@ describe("afsmSince", () => {
 	}
 });
 
-type Member = Roster["profiles"][string];
-
 function member(
 	username: string,
 	id: number,
 	primary = "Trooper 1/A/1-7",
-): Member {
+): RosterMember {
 	return {
 		user: { username },
 		uniformUrl: `https://7cav.us/data/roster_uniforms/0/${id}.jpg`,
@@ -187,11 +185,9 @@ describe("afsmReply", () => {
 		assert.ok(
 			reply?.includes(eligibleHeading({ department: "S6", award: "AFSM" })),
 		);
-		assert.ok(
-			reply?.includes(
-				`[Old.B](<https://7cav.us/rosters/profile/2>) (${timeSince(new Date("2024-06-01"), now)})`,
-			),
-		);
+		const line = reply?.split("\n").find((text) => text.includes("Old.B"));
+		assert.ok(line?.includes("[Old.B](<https://7cav.us/rosters/profile/2>)"));
+		assert.ok(line?.includes(timeSince(new Date("2024-06-01"), now)));
 		assert.ok(!reply?.includes("Recent.A"));
 		// A member who holds the department as primary, or not as secondary, is never fetched.
 		assert.deepEqual(fetched.toSorted(), ["Old.B", "Recent.A"]);

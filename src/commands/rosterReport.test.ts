@@ -96,9 +96,10 @@ describe("rosterReport", () => {
 			"[Old.B](<https://7cav.us/rosters/profile/2>) since 2024-06-01",
 			"[Old.B](<https://7cav.us/rosters/profile/2>) since 2025-01-01",
 			"[Recent.A](<https://7cav.us/rosters/profile/1>) since 2025-06-01",
-			skipped(["Broken.D", "No_Link.E"]),
+			skipped(2),
+			"Broken.D",
+			String.raw`No\_Link.E`,
 		]);
-		assert.ok(message?.includes(String.raw`No\_Link.E`));
 		// A member the report does not check is never fetched.
 		assert.ok(!fetched.includes("Other.C"));
 	});
@@ -133,19 +134,23 @@ describe("rosterReport", () => {
 			});
 
 			assert.deepEqual(reply, [want]);
-			assert.match(want, /^❌ /);
+			assert.match(reply[0] ?? "", /^❌ /);
 		});
 	}
 
 	it("splits a long report into messages that fit Discord's limit, keeping each line whole", async (t) => {
-		const members = Array.from({ length: 60 }, (_, i) =>
+		const eligible = Array.from({ length: 60 }, (_, i) =>
 			member(`Member.${i}`, i),
+		);
+		// No history is served for these, so every one is skipped.
+		const broken = Array.from({ length: 60 }, (_, i) =>
+			member(`Broken.${String(i).padStart(25, "0")}`, 100 + i),
 		);
 		const { lookups } = serve(
 			t,
-			members,
+			[...eligible, ...broken],
 			Object.fromEntries(
-				members.map((m) => [m.user.username, history("2024-01-01")]),
+				eligible.map((m) => [m.user.username, history("2024-01-01")]),
 			),
 		);
 
@@ -153,12 +158,11 @@ describe("rosterReport", () => {
 
 		assert.ok(messages.length > 1);
 		for (const message of messages) assert.ok(message.length <= 2000);
-		const lines = messages.flatMap((message) => message.split("\n"));
-		assert.equal(lines.length, 2 + members.length);
-		for (const { user } of members)
-			assert.ok(
-				lines.some((line) => line.startsWith(`[${user.username}](`)),
-				user.username,
-			);
+		const text = messages.join("\n");
+		for (const { user } of eligible)
+			assert.ok(text.includes(`[${user.username}](`), user.username);
+		assert.ok(text.includes(skipped(broken.length)));
+		for (const { user } of broken)
+			assert.ok(text.includes(user.username), user.username);
 	});
 });

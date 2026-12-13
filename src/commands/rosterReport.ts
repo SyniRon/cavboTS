@@ -41,8 +41,8 @@ export const eligibleHeading = (report: Pick<Report, "department" | "award">) =>
 	`The following ${report.department} members are eligible for ${report.award}:`;
 export const noneEligible = (report: Pick<Report, "department" | "award">) =>
 	`No ${report.department} members found eligible for ${report.award}`;
-export const skipped = (usernames: readonly string[]) =>
-	`⚠️ Skipped ${usernames.length === 1 ? "1 member" : `${usernames.length} members`} the bot couldn't check: ${usernames.map((name) => escapeMarkdown(name)).join(", ")}`;
+export const skipped = (count: number) =>
+	`⚠️ Skipped ${count === 1 ? "1 member" : `${count} members`} the bot couldn't check:`;
 
 const messageLimit = 2000;
 
@@ -112,7 +112,13 @@ export async function rosterReport(
 		disclaimer,
 		lines.length > 0 ? eligibleHeading(report) : noneEligible(report),
 		...lines,
-		...(skippedNames.length > 0 ? [skipped(skippedNames)] : []),
+		// A name to a line, so a long list of them still splits.
+		...(skippedNames.length > 0
+			? [
+					skipped(skippedNames.length),
+					...skippedNames.map((name) => escapeMarkdown(name)),
+				]
+			: []),
 	]);
 }
 
