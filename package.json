@@ -1,0 +1,24 @@
+{
+	"name": "cavbot",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@12.11.2",
+	"engines": {
+		"node": ">=26"
+	},
+	"scripts": {
+		"dev": "node --watch --env-file-if-exists=.env src/index.ts",
+		"start": "node src/index.ts",
+		"check": "tsc && biome check",
+		"fix": "biome check --write",
+		"test": "node --test"
+	},
+	"dependencies": {
+		"discord.js": "^14.28.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.10",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.0.2"
+	}
+}

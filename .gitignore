@@ -11,3 +11,5 @@ docs/superpowers/
 # Impeccable's local run state: critique snapshots carry this machine's paths
 .impeccable/critique/
 .impeccable/live/
+
+node_modules/
