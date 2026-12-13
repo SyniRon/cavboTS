@@ -11,14 +11,14 @@ those, and already alerts on them. See [ADR 0011](adr/0011-command-telemetry-via
 for why it is shaped this way, and `GLOSSARY.md` for the glossary terms.
 
 This file is the **collector's half of the contract**. The emitter's half lives
-in `commands/telemetry.go`. They are documented together on purpose: a change to
+in `src/commands/dispatch.ts`. They are documented together on purpose: a change to
 one without the other breaks metric derivation silently.
 
 ---
 
 ## The `command_invoked` line
 
-Emitted at `INFO`, in logfmt (the bot's slog text handler), once per slash
+Emitted at `INFO`, in logfmt (`src/log.ts`), once per slash
 command. Component/button interactions are deliberately **not** emitted — a
 button press continues a command that was already counted.
 
@@ -41,7 +41,8 @@ by name; renaming any of them is a parsing-contract change, not a cosmetic edit.
 
 ### Drill-down keys
 
-Present only when the interaction carries them. These exist so usage can be
+The TypeScript bot does not write these yet. The Go bot did, and a port
+follows these rules. Present only when the interaction carries them. These exist so usage can be
 broken down in Loki (Foxhole internal vs external, say) **without** touching the
 metric or its cardinality.
 
@@ -263,7 +264,7 @@ so it is not even a constant you could divide out.
 invocations, dropping any command that errors before its terminal line.
 
 `command_invoked` sidesteps both. It is emitted exactly once per invocation,
-from a `defer`, so it fires even when the handler panics — an honest
+after the handler settles, so it fires even when the handler throws — an honest
 denominator. It is also the only line carrying a machine-readable duration:
 `duration=` appears solely on `API Call Finished` lines, never co-occurs with
 `command=`, and is a Go `time.Duration` string whose unit varies with magnitude
@@ -401,11 +402,10 @@ forum-staff groups. Nothing here adds a new auth surface.
 
 ## Drift protection, and what it does not cover
 
-`commands/telemetry_test.go` decodes the emitted line with a real logfmt decoder
-and asserts the marker and each contract key **by string literal**, never via
-the package constants — a test that referenced the constants would rename in
-lockstep with the emitter and stay green while this collector config silently
-stopped matching. That is the same drift hazard LOA label parsing has hit
+`src/commands/dispatch.test.ts` parses the emitted line and asserts the marker
+and each contract key **by string literal**, never via a production constant.
+A test that referenced a constant would rename in lockstep with the emitter and
+stay green while this collector config silently stopped matching. That is the same drift hazard LOA label parsing has hit
 before, guarded the same way.
 
 **What that guard does not do:** it never executes Alloy. It pins the emitter's

@@ -4,58 +4,42 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Go Discord bot (module `github.com/7cav/cavbot2`) for the 7th Cavalry Gaming Regiment, built on `bwmarrin/discordgo`. It exposes slash commands that integrate with the 7Cav API.
+A Discord bot for the 7th Cavalry Gaming Regiment, in TypeScript on discord.js 14. The Go bot it replaces is in `deprecated/`. Read it for how a feature behaved, not for how to build one here.
 
 ## Common commands
 
 ```bash
-.github/scripts/gate.sh                   # the CI gate (see "CI gate" below)
-go build -o cavbot2 .                     # build the binary
-go run .                                  # run locally (requires env vars; see below)
-go mod tidy                               # sync deps after changing imports
-golangci-lint run --timeout=5m            # lint, configured in .golangci.yml (same as CI)
-docker build -t cavbot2:latest . && docker compose up   # run via Docker (see README step 4)
+.github/scripts/gate.sh   # the CI gate (see "CI gate" below)
+pnpm dev                  # run locally with .env, restarts on save
+pnpm check                # tsc and Biome
+pnpm test                 # node --test, *.test.ts next to the code
+pnpm fix                  # Biome format and safe fixes
 ```
 
-Tests live in `*_test.go` files alongside the code they cover. Run them with `go test ./...`. Coverage floors live in `.github/coverage-floors.tsv`.
-
-The `store` package's tests run against a real Postgres named by `TEST_BOT_DB_DSN` and skip when it is unset. To run them, start a throwaway database and pass its DSN:
-
-```bash
-dsn=$(.github/scripts/test-db.sh)
-TEST_BOT_DB_DSN=$dsn go test ./store/...
-```
-
-Each call starts a new container and prints its name on stderr, so reuse one DSN across commands and remove the container with `docker rm -f <name>` when done. The tests drop and recreate the `public` schema before every case, so the variable always names a database `test-db.sh` started.
+Node 26 runs the `.ts` files directly (type stripping). There is no build step. Use only erasable syntax (no enums, namespaces or parameter properties), and write relative imports with the `.ts` extension.
 
 ## Required environment variables
 
-Review the README for required environment variables if you need them.
+`DISCORD_TOKEN` and `GUILD_ID`, read in `src/env.ts`. See `.env.example`.
 
 ## Architecture
 
-### External integrations
-
-- **7Cav API** (`utils/milpacs.go`): generic `makeAPIRequest[T]` against `https://api.7cav.us/api/v1/`, or the origin in `CAV_API_BASE_URL` plus `/api/v1`, auth via `BEARER`. Use this for any new milpac/profile lookup rather than rolling your own resty client.
-- **Bot Postgres** (`store/`): the `postgres` service in `docker-compose.yml`, reached through `BOT_DB_DSN`. The only database the bot uses.
-
-## Versioning & deploy
-
-`Version` is injected at Docker build via ldflags. Local `go build` / `go run` show `dev`.
+- `src/commands/index.ts` is the command list and `src/events/index.ts` the event list. A new command or event is one file, then one line in its list. `ping.ts` and `ready.ts` are the examples. The README has the steps.
+- `src/events/ready.ts` makes the guild's commands match the list on login, in one bulk overwrite.
+- `src/commands/dispatch.ts` runs each slash command, called from `src/events/interactionCreate.ts`. It writes the log lines and the error reply for every command, so a command file holds only its own work.
 
 ## Conventions worth knowing
 
-- Logging is `slog` via `utils.Info/Warn/Error/Debug` — always use these wrappers, not the stdlib `slog` directly, so log level routing stays consistent.
-- Report an internal failure with `utils.CaptureError`, which logs it and sends it to Sentry. Every event from one capture site shares a stack trace, so a site that reports several kinds of failure files each in a Sentry issue of its own with `utils.CaptureErrorIn` and a fingerprint. A command sends its error reply, like no troopers found or a lookup that failed, with `refuse` for a refusal and `replyError` for any other (`commands/interaction_ack.go`). Both send through `utils.HandleError`, which lint forbids anywhere else in the `commands` production code. The message is fixed text plus any member input it names. The gate's `tools/errorreply` step fails where code takes data out of an error, such as its text or a status code, and hands it to anything but the log, Sentry, `fmt.Errorf`, a panic or a comparison that picks a fixed message. A time read off an error, such as Discord's 429 wait, may go in a reply. A way past the check counts as a bug only when code on `develop` or in the PR under review takes it.
-- Commands log a `"🚀 Starting ..."` line at entry and `"✨ Done!"` at successful exit, with `"command"`, `"username"`, and `"discord_id"` fields. Match this pattern when adding commands so log greps stay uniform.
-- Prefer ephemeral responses for admin/management commands (`MessageFlagsEphemeral`) — see `deferEphemeral` + `editEphemeral` for the deferred-ephemeral pattern.
-- Command reply tests read three things from a reply: the verdict marker that opens a line (✅, ❌ or ⚠️), the names it carries, and production constants for the phrases that tell cases apart. The rest of a sentence stays free to change. This covers new command tests and existing ones a change edits anyway.
+- Log with `log` from `src/log.ts`, not `console`. It writes logfmt to stdout. The `command_invoked` line is a contract with the metrics host (ADR 0011, `docs/command-telemetry.md`).
+- A command reply that reports an error is fixed text plus any member input it names. It never carries an error's message.
+- Prefer ephemeral replies (`MessageFlags.Ephemeral`) for admin and management commands.
+- Command reply tests read three things from a reply: the verdict marker that opens a line (✅, ❌ or ⚠️), the names it carries, and production constants for the phrases that tell cases apart. The rest of a sentence stays free to change.
 
 ## Build/deploy quirks
 
-### Docker compose `environment:` allowlist vs `.env` (2026-05-14)
+### Docker compose `environment:` allowlist vs `.env`
 
-The compose service uses an explicit `environment:` block listing each variable as `KEY: ${KEY}`. **Only those keys reach the container.** Adding a var to `.env` alone (without a matching compose-block line) means `.env` feeds compose's interpolator but the var never propagates into the running process — the bot will log `"Sentry disabled (SENTRY_DSN not set)"` despite the value being in `.env`.
+The compose service lists each variable as `KEY: ${KEY}` in its `environment:` block. **Only those keys reach the container.** A variable added to `.env` alone feeds compose's interpolation but never reaches the bot.
 
 ## See also (durable docs)
 
@@ -81,8 +65,8 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domai
 
 ## CI gate
 
-Run `.github/scripts/gate.sh` before you push. CI's Build job runs the same script, and each run starts its own Postgres, so worktrees run it side by side. When its floor check prints RAISE, set those floors in the same PR. The summary it ends with (commit, tree state, coverage per package) is the test evidence for a review of that commit.
+Run `.github/scripts/gate.sh` before you push. CI's Gate job runs the same script. The summary it ends with (commit, tree state, Node version) is the test evidence for a review of that commit.
 
 ## Review and release gates
 
-- **Smoke test on the test guild** for any change a member or panel user can see: a slash command, a panel page, or what the bot does in Discord. The PR lists its checks under **Smoke checks** and carries the `needs-smoke` label. A smoke pass runs them before the release that ships the change, so publish a release only when no merged PR carries `needs-smoke`. `docs/smoke-test.md` covers writing the checks and running a pass.
+- **Smoke test on the test guild** for any change a member can see: a slash command or what the bot does in Discord. The PR lists its checks under **Smoke checks** and carries the `needs-smoke` label. A smoke pass runs them before the release that ships the change, so publish a release only when no merged PR carries `needs-smoke`. `docs/smoke-test.md` covers writing the checks and running a pass.

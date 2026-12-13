@@ -1,5 +1,7 @@
 .git
 .idea
 .env
+node_modules
+deprecated
 docker-compose.yml
 README.md

@@ -1,5 +1,9 @@
 name: Build and Push Docker Image
 
+# DEPRECATED: this deploys the Go bot and does not work for the TypeScript bot.
+# Its deploy probe and recording wait need the Go bot's panel, and
+# wait-for-recordings.sh is gone. Replace it before the first release.
+#
 # A published release builds and pushes the image, then deploys it. A
 # prerelease stops after the push. workflow_dispatch skips the build and
 # deploys a tag Docker Hub already holds; that is the redeploy and rollback
