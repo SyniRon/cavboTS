@@ -68,16 +68,42 @@ export const getMilpacByGamertag = (gamertag: string) =>
 // milpac ID. A search that matches no one gets an empty roster, not a 404.
 const Roster = type({
 	profiles: type.Record("string", {
-		user: { username: "string" },
+		// userId is the forum user ID.
+		user: { userId: "string", username: "string" },
+		rank: { rankFull: "string" },
 		uniformUrl: "string",
 		primary: Position,
 		secondaries: Position.array(),
+		// UTC, as "2026-05-15 13:04:05". Read per member, so one bad date
+		// skips one member and not the roster.
+		lastForumPostDate: "string",
 	}),
 });
 export type Roster = typeof Roster.infer;
 
 export const searchRosterByPosition = (search: string) =>
 	get(`milpacs/position/search/${encodeURIComponent(search)}`, Roster);
+
+// One LOA per LOA thread. The dates are YYYY-MM-DD, or empty on a
+// needs-review LOA, so they are read per LOA.
+const Loas = type({
+	loas: type({
+		threadId: "string",
+		// Unix seconds.
+		postDate: "number",
+		subject: { userId: "string", username: "string" },
+		startDate: "string",
+		endDate: "string",
+		state: "string",
+	}).array(),
+});
+export type Loa = (typeof Loas.infer)["loas"][number];
+
+// Every open and upcoming LOA, and those that ended on or after
+// `endedSince`'s UTC date. The API refuses a date over 365 days before its
+// own UTC today.
+export const getLoas = (endedSince: Date) =>
+	get(`loas?endedSince=${endedSince.toISOString().slice(0, 10)}`, Loas);
 
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {

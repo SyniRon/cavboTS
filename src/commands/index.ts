@@ -1,4 +1,5 @@
 import afsm from "./afsm.ts";
+import awol from "./awol.ts";
 import enlist from "./enlist.ts";
 import gamertagSearch from "./gamertagSearch.ts";
 import helpline from "./helpline.ts";
@@ -12,6 +13,7 @@ import zulu from "./zulu.ts";
 // commands match this list, so a command removed here leaves Discord too.
 export const commands: Command[] = [
 	afsm,
+	awol,
 	enlist,
 	gamertagSearch,
 	helpline,
