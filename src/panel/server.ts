@@ -553,8 +553,8 @@ export function panelApp(deps: PanelDeps) {
 
 export function panelHandler(deps: PanelDeps) {
 	const app = panelApp(deps);
-	// hono/body-limit rebuilds a chunked request with the native Request,
-	// which can't read the adapter's own request, so it gets a native clone.
+	// hono/body-limit rebuilds a request with no Content-Length with the
+	// native Request, which can't read the adapter's own, so Hono gets a clone.
 	// The adapter's default fix swaps the process's global Request and
 	// Response, which discord.js shares.
 	return getRequestListener((req) => app.fetch(req.clone()), {
