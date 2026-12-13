@@ -1,5 +1,6 @@
 import enlist from "./enlist.ts";
 import gamertagSearch from "./gamertagSearch.ts";
+import helpline from "./helpline.ts";
 import milpac from "./milpac.ts";
 import ping from "./ping.ts";
 import s6ItCheck from "./s6ItCheck.ts";
@@ -11,6 +12,7 @@ import zulu from "./zulu.ts";
 export const commands: Command[] = [
 	enlist,
 	gamertagSearch,
+	helpline,
 	milpac,
 	ping,
 	s6ItCheck,
