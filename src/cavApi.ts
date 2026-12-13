@@ -38,6 +38,17 @@ export const getMilpacByDiscordId = (discordId: string) =>
 export const getMilpacByGamertag = (gamertag: string) =>
 	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
 
+export const getMilpacByUsername = (username: string) =>
+	get(`milpacs/profile/username/${encodeURIComponent(username)}`, Milpac);
+
+// The members holding a position whose title contains `search`, keyed by milpac ID.
+const Roster = type({
+	profiles: type.Record("string", { user: { username: "string" } }),
+});
+
+export const searchRosterByPosition = (search: string) =>
+	get(`milpacs/position/search/${encodeURIComponent(search)}`, Roster);
+
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
 	const id = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
