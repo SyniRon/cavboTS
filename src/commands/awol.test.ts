@@ -99,6 +99,7 @@ function loa(
 		startDate,
 		endDate,
 		state,
+		reviewReason: "LOA_REVIEW_REASON_UNSPECIFIED",
 	};
 }
 
