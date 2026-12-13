@@ -18,6 +18,8 @@ You need Node 26 and pnpm (`npm install --global pnpm`).
    test server's ID), `BEARER` (a 7Cav API token) and `BOT_DB_DSN` (a
    Postgres 18 database the bot can own).
 3. Run `pnpm install`, then `pnpm dev`. The bot restarts when you save a file.
+4. For the panel, the bot's web UI, also set the `PANEL_` variables.
+   `.env.example` says what each one holds.
 
 On login the bot makes the server's slash commands match the command list.
 Commands of its own that the list does not have are deleted, so use a test

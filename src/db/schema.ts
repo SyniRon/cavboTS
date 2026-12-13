@@ -1,4 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
+	boolean,
+	check,
 	integer,
 	jsonb,
 	pgSchema,
@@ -35,4 +38,30 @@ export const warnings = bot.table("warnings", {
 	createdAt: timestamp("created_at", { withTimezone: true })
 		.notNull()
 		.defaultNow(),
+});
+
+// The immune roles (GLOSSARY.md), in one row that the panel's first save
+// writes. No row is no immune roles at version 0. A save names the version
+// its form loaded at, so a save from a stale form changes nothing.
+export const immuneRoles = bot.table(
+	"immune_roles",
+	{
+		one: boolean().primaryKey().default(true),
+		roleIds: jsonb("role_ids").$type<string[]>().notNull(),
+		version: integer().notNull(),
+	},
+	(table) => [check("immune_roles_one_row", sql`${table.one}`)],
+);
+
+export type Change = { before: unknown; after: unknown };
+
+// One row per panel save (GLOSSARY.md, Change log), written in the save's
+// transaction. The diff is keyed by field, as the Go panel's was.
+export const changeLog = bot.table("change_log", {
+	id: integer().primaryKey().generatedAlwaysAsIdentity(),
+	forumUserId: integer("forum_user_id").notNull(),
+	forumUsername: text("forum_username").notNull(),
+	at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	action: text().$type<"immune_roles">().notNull(),
+	diff: jsonb().$type<Record<string, Change>>().notNull(),
 });

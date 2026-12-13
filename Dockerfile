@@ -7,7 +7,9 @@ RUN pnpm install --prod --frozen-lockfile
 
 FROM node:26-alpine
 WORKDIR /app
-ENV NODE_ENV=production
+# The release tag, which the panel shows.
+ARG VERSION=dev
+ENV NODE_ENV=production VERSION=$VERSION
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
