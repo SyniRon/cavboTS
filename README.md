@@ -33,7 +33,7 @@ server.
 [discord.js guide](https://discordjs.guide/slash-commands/advanced-creation.html)
 shows how to add options, permissions and subcommands.
 
-`src/events/interactionCreate.ts` runs each command. It logs each run, and it
+`src/commands/dispatch.ts` runs each command. It logs each run, and it
 sends an error reply when `execute` throws. Thus a command does not catch an
 error only to log it.
 

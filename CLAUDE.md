@@ -26,7 +26,7 @@ Node 26 runs the `.ts` files directly (type stripping). There is no build step. 
 
 - `src/commands/index.ts` is the command list and `src/events/index.ts` the event list. A new command or event is one file, then one line in its list. `ping.ts` and `ready.ts` are the examples. The README has the steps.
 - `src/events/ready.ts` makes the guild's commands match the list on login, in one bulk overwrite.
-- `src/events/interactionCreate.ts` runs each slash command. It writes the log lines and the error reply for every command, so a command file holds only its own work.
+- `src/commands/dispatch.ts` runs each slash command, called from `src/events/interactionCreate.ts`. It writes the log lines and the error reply for every command, so a command file holds only its own work.
 
 ## Conventions worth knowing
 

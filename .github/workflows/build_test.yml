@@ -9,7 +9,30 @@ on:
     branches:
       - develop
 
+# 7Cav/cavbot2's ruleset requires checks named Lint and Build. Lint gives
+# typecheck and lint findings their own status; Build runs the whole gate.
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      # Installs the pnpm that package.json's packageManager names.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
   build:
     name: Build
     runs-on: ubuntu-latest
@@ -18,7 +41,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7.0.1
 
-      # Installs the pnpm that package.json's packageManager names.
       - name: Set up pnpm
         uses: pnpm/action-setup@v6.1.1
 

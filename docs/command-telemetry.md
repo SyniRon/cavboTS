@@ -11,7 +11,7 @@ those, and already alerts on them. See [ADR 0011](adr/0011-command-telemetry-via
 for why it is shaped this way, and `GLOSSARY.md` for the glossary terms.
 
 This file is the **collector's half of the contract**. The emitter's half lives
-in `src/events/interactionCreate.ts`. They are documented together on purpose: a change to
+in `src/commands/dispatch.ts`. They are documented together on purpose: a change to
 one without the other breaks metric derivation silently.
 
 ---
@@ -402,11 +402,10 @@ forum-staff groups. Nothing here adds a new auth surface.
 
 ## Drift protection, and what it does not cover
 
-`commands/telemetry_test.go` decodes the emitted line with a real logfmt decoder
-and asserts the marker and each contract key **by string literal**, never via
-the package constants — a test that referenced the constants would rename in
-lockstep with the emitter and stay green while this collector config silently
-stopped matching. That is the same drift hazard LOA label parsing has hit
+`src/commands/dispatch.test.ts` parses the emitted line and asserts the marker
+and each contract key **by string literal**, never via a production constant.
+A test that referenced a constant would rename in lockstep with the emitter and
+stay green while this collector config silently stopped matching. That is the same drift hazard LOA label parsing has hit
 before, guarded the same way.
 
 **What that guard does not do:** it never executes Alloy. It pins the emitter's

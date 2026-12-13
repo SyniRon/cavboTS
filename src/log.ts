@@ -4,6 +4,13 @@
 const levels = ["debug", "info", "warn", "error"] as const;
 type Level = (typeof levels)[number];
 
+// The line's own keys are not fields, so a field cannot replace the msg marker.
+type Fields = Record<string, unknown> & {
+	time?: never;
+	level?: never;
+	msg?: never;
+};
+
 const configured = levels.indexOf(
 	levels.find((level) => level === process.env.LOG_LEVEL?.toLowerCase()) ??
 		"info",
@@ -11,15 +18,15 @@ const configured = levels.indexOf(
 
 function format(value: unknown): string {
 	const text =
-		value instanceof Error ? (value.stack ?? value.message) : String(value);
+		value instanceof Error
+			? (value.stack ?? value.message)
+			: typeof value === "object" && value !== null
+				? JSON.stringify(value)
+				: String(value);
 	return text === "" || /[\s"=\\]/.test(text) ? JSON.stringify(text) : text;
 }
 
-function write(
-	level: Level,
-	msg: string,
-	fields: Record<string, unknown> = {},
-) {
+function write(level: Level, msg: string, fields: Fields = {}) {
 	if (levels.indexOf(level) < configured) return;
 	const line = Object.entries({
 		time: new Date().toISOString(),
@@ -33,12 +40,8 @@ function write(
 }
 
 export const log = {
-	debug: (msg: string, fields?: Record<string, unknown>) =>
-		write("debug", msg, fields),
-	info: (msg: string, fields?: Record<string, unknown>) =>
-		write("info", msg, fields),
-	warn: (msg: string, fields?: Record<string, unknown>) =>
-		write("warn", msg, fields),
-	error: (msg: string, fields?: Record<string, unknown>) =>
-		write("error", msg, fields),
+	debug: (msg: string, fields?: Fields) => write("debug", msg, fields),
+	info: (msg: string, fields?: Fields) => write("info", msg, fields),
+	warn: (msg: string, fields?: Fields) => write("warn", msg, fields),
+	error: (msg: string, fields?: Fields) => write("error", msg, fields),
 };
