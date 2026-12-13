@@ -64,18 +64,16 @@ export function Settings() {
 		throwOnError: true,
 		onSuccess: async (result, { roleIds }) => {
 			if ("refused" in result) {
+				// Nothing was saved, so a failed refresh shows its error page.
+				const fresh = await queryClient.fetchQuery(settingsQuery);
 				setRefusal(result.refused);
-				// A stale save keeps the picker and takes the version now
-				// stored, so saving again goes through.
-				if (result.refused === "stale") {
-					const fresh = await queryClient.fetchQuery(settingsQuery);
-					setDraft({ version: fresh.version, roleIds });
-				}
+				// A stale draft takes the version now stored, so saving it again
+				// goes through. With no draft the picker shows the new roles.
+				if (result.refused === "stale")
+					setDraft((d) => d && { version: fresh.version, roleIds });
 				return;
 			}
-			await queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey });
 			setRefusal(undefined);
-			setDraft(undefined);
 			notifications.show({
 				color: "green",
 				title: "Saved.",
@@ -83,6 +81,14 @@ export function Settings() {
 					? `Immune roles now: ${roleIds.map(nameOf).join(", ")}`
 					: "No immune roles now.",
 			});
+			// The picker holds the saved roles at the saved version until the
+			// page has them. A refresh that fails leaves only the change log
+			// behind.
+			setDraft({ version: result.saved, roleIds });
+			await queryClient.fetchQuery(settingsQuery).then(
+				() => setDraft(undefined),
+				() => {},
+			);
 		},
 	});
 
