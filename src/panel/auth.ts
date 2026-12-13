@@ -5,8 +5,15 @@ import type { PanelConfig } from "../env.ts";
 // Sign-in through the forum's OAuth2, and the group check on every request
 // (GLOSSARY.md: Panel session, Pending sign-in, Group check).
 
-export const sessionCookie = "__Host-panel_session";
-export const signinCookie = "__Host-panel_signin";
+// Hono adds the __Host- prefix, which forces Secure and Path=/. Secure
+// stays on for local runs, since browsers treat localhost as secure.
+export const sessionCookie = "panel_session";
+export const signinCookie = "panel_signin";
+export const cookieOptions = {
+	prefix: "host",
+	httpOnly: true,
+	sameSite: "Lax",
+} as const;
 
 // The forum's authorization code lives five minutes, so a slower callback
 // would fail at the exchange anyway.
@@ -205,19 +212,4 @@ export function forumClient(config: PanelConfig, fetcher: typeof fetch) {
 
 export function newSignin() {
 	return { state: newId(), verifier: randomBytes(32).toString("base64url") };
-}
-
-// Secure stays on for local runs, since browsers treat localhost as secure.
-export const cookie = (name: string, value: string) =>
-	`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax`;
-export const clearedCookie = (name: string) => `${cookie(name, "")}; Max-Age=0`;
-
-export function cookiesOf(header: string | undefined) {
-	const cookies = new Map<string, string>();
-	for (const pair of header?.split(";") ?? []) {
-		const at = pair.indexOf("=");
-		if (at > 0)
-			cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
-	}
-	return cookies;
 }

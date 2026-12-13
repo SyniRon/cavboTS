@@ -15,9 +15,11 @@
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
+		"@hono/node-server": "^2.1.11",
 		"arktype": "3.0.6",
 		"discord.js": "^14.28.1",
 		"drizzle-orm": "1.0.0-rc.6",
+		"hono": "^5.0.2",
 		"postgres": "^4.3.0"
 	},
 	"devDependencies": {

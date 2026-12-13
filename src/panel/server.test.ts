@@ -154,7 +154,7 @@ async function scene(t: TestContext) {
 		};
 		return { go, signIn };
 	};
-	return { db, forum, clock, browser };
+	return { db, forum, clock, browser, origin };
 }
 
 describe("the panel", () => {
@@ -256,6 +256,21 @@ describe("the panel", () => {
 			roleIds: ["10"],
 			version: 1,
 		});
+	});
+
+	it("lets a browser keep a static file until the file changes", async (t) => {
+		const { origin } = await scene(t);
+		const url = `${origin}/static/page-bg2-c1.png`;
+		const first = await fetch(url);
+		assert.equal(first.status, 200);
+		await first.arrayBuffer();
+		const tag = first.headers.get("etag") ?? "";
+		assert.ok(tag);
+		const kept = await fetch(url, { headers: { "If-None-Match": tag } });
+		assert.equal(kept.status, 304);
+		const changed = await fetch(url, { headers: { "If-None-Match": '"old"' } });
+		assert.equal(changed.status, 200);
+		await changed.arrayBuffer();
 	});
 
 	it("keeps the session while the forum is down, and ends it when the forum refuses the token or two hours pass", async (t) => {
