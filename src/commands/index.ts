@@ -1,3 +1,4 @@
+import afsm from "./afsm.ts";
 import enlist from "./enlist.ts";
 import gamertagSearch from "./gamertagSearch.ts";
 import helpline from "./helpline.ts";
@@ -10,6 +11,7 @@ import zulu from "./zulu.ts";
 // Every slash command the bot has. On login the bot makes the guild's
 // commands match this list, so a command removed here leaves Discord too.
 export const commands: Command[] = [
+	afsm,
 	enlist,
 	gamertagSearch,
 	helpline,

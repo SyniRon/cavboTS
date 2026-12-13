@@ -9,6 +9,11 @@ export type LookupMiss = "not_found" | "failed" | "unreadable";
 const isoDay = type("string.date.iso.date").pipe((day) => new Date(day));
 
 const Position = type({ positionTitle: "string" });
+const MilpacRecord = type({
+	recordType: "string",
+	recordDetails: "string",
+	recordDate: isoDay,
+});
 
 // The fields of a milpac that the bot reads. The API sends every key, with
 // empty strings and empty lists rather than leaving a key out.
@@ -21,11 +26,7 @@ export const Milpac = type({
 	roster: "string",
 	primary: Position,
 	secondaries: Position.array(),
-	records: type({
-		recordType: "string",
-		recordDetails: "string",
-		recordDate: isoDay,
-	}).array(),
+	records: MilpacRecord.array(),
 	joinDate: isoDay,
 	// Empty for a trooper never promoted.
 	promotionDate: isoDay.or(type("''").pipe(() => undefined)),
@@ -35,23 +36,47 @@ export type Milpac = typeof Milpac.infer;
 export const getMilpacByDiscordId = (discordId: string) =>
 	get(`milpac/discord/${encodeURIComponent(discordId)}`, Milpac);
 
+// The records and awards of a milpac.
+export const ServiceHistory = type({
+	records: MilpacRecord.array(),
+	awards: type({
+		awardName: "string",
+		awardDetails: "string",
+		awardDate: isoDay,
+	}).array(),
+});
+export type ServiceHistory = typeof ServiceHistory.infer;
+
+export const getServiceHistory = (username: string) =>
+	get(
+		`milpacs/profile/username/${encodeURIComponent(username)}`,
+		ServiceHistory,
+	);
+
 export const getMilpacByGamertag = (gamertag: string) =>
 	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
 
 export const getMilpacByUsername = (username: string) =>
 	get(`milpacs/profile/username/${encodeURIComponent(username)}`, Milpac);
 
-// The members holding a position whose title contains `search`, keyed by milpac ID.
+// The members holding a position whose title contains `search`, keyed by
+// milpac ID. A search that matches no one gets an empty roster, not a 404.
 const Roster = type({
-	profiles: type.Record("string", { user: { username: "string" } }),
+	profiles: type.Record("string", {
+		user: { username: "string" },
+		uniformUrl: "string",
+		primary: Position,
+		secondaries: Position.array(),
+	}),
 });
+export type Roster = typeof Roster.infer;
 
 export const searchRosterByPosition = (search: string) =>
 	get(`milpacs/position/search/${encodeURIComponent(search)}`, Roster);
 
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
-	const id = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
+	const id = /\/\d+\/(\d+)\.jpg/.exec(milpac.uniformUrl)?.[1];
 	return id && `https://7cav.us/rosters/profile/${id}`;
 }
 
