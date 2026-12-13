@@ -159,6 +159,8 @@ describe("rosterReport", () => {
 		assert.ok(messages.length > 1);
 		for (const message of messages) assert.ok(message.length <= 2000);
 		const text = messages.join("\n");
+		// The disclaimer and two headings, then one line for each member: a cut line would add one.
+		assert.equal(text.split("\n").length, 3 + eligible.length + broken.length);
 		for (const { user } of eligible)
 			assert.ok(text.includes(`[${user.username}](`), user.username);
 		assert.ok(text.includes(skipped(broken.length)));
