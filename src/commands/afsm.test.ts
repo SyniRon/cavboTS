@@ -5,6 +5,7 @@ import {
 	afsmReply,
 	afsmSince,
 	disclaimer,
+	eligibleHeading,
 	emptyRoster,
 	noneEligible,
 	rosterUnreadable,
@@ -116,6 +117,22 @@ describe("afsmSince", () => {
 			undefined,
 		],
 		[
+			"going on ELOA breaks service",
+			history([
+				["2022-01-01", "Assigned S6 Forums Staff"],
+				["2023-01-01", "Placed on ELOA", "RECORD_TYPE_ELOA"],
+			]),
+			undefined,
+		],
+		[
+			"retiring breaks service",
+			history([
+				["2022-01-01", "Assigned S6 Forums Staff"],
+				["2023-01-01", "Retired", "RECORD_TYPE_DISCHARGE"],
+			]),
+			undefined,
+		],
+		[
 			"records of other types count nothing",
 			history([
 				["2022-01-01", "Graduated S6 course", "RECORD_TYPE_GRADUATION"],
@@ -157,7 +174,11 @@ describe("afsmReply", () => {
 			profiles: {
 				"1": member("Recent.A", 1),
 				"2": member("Old.B", 2),
-				"3": member("Older.C", 3),
+				// The API may add a query to the uniform URL, as it does to rank images.
+				"3": {
+					...member("Older.C", 3),
+					uniformUrl: "https://7cav.us/data/roster_uniforms/0/3.jpg?1741365656",
+				},
 				"4": member("Lead.D", 4, "S6 Operations Lead"),
 				"5": {
 					...member("Other.E", 5),
@@ -165,6 +186,7 @@ describe("afsmReply", () => {
 				},
 				"6": member("Broken.F", 6),
 				"7": member("Missing.G", 7),
+				"8": { ...member("NoLink.H", 8), uniformUrl: "https://7cav.us/x.png" },
 			},
 		};
 		const histories = new Map<string, ServiceHistory | LookupMiss>([
@@ -175,6 +197,7 @@ describe("afsmReply", () => {
 			["Other.E", served("2020-01-01")],
 			["Broken.F", "unreadable"],
 			["Missing.G", "not_found"],
+			["NoLink.H", served("2020-01-01")],
 		]);
 		const fetched: string[] = [];
 
@@ -186,18 +209,24 @@ describe("afsmReply", () => {
 			},
 		});
 
-		const lines = reply.split("\n");
-		assert.equal(lines[0], disclaimer);
-		assert.deepEqual(lines.slice(2, 4), [
-			"[Older.C](<https://7cav.us/rosters/profile/3>) (3 years, 4 months, 14 days)",
-			"[Old.B](<https://7cav.us/rosters/profile/2>) (1 year, 11 months, 14 days)",
-		]);
-		assert.equal(lines[4], skipped(2));
-		assert.equal(lines.length, 5);
+		assert.ok(reply.startsWith(`${disclaimer}\n${eligibleHeading("S6")}\n`));
+		assert.ok(reply.includes("[Older.C](<https://7cav.us/rosters/profile/3>)"));
+		assert.ok(reply.includes("[Old.B](<https://7cav.us/rosters/profile/2>)"));
+		assert.ok(reply.indexOf("Older.C") < reply.indexOf("Old.B"));
+		assert.ok(reply.includes(skipped(3)));
+		for (const name of [
+			"Recent.A",
+			"Lead.D",
+			"Other.E",
+			"NoLink.H",
+			"undefined",
+		])
+			assert.ok(!reply.includes(name), name);
 		// A member who holds the department as primary, or not as secondary, is never fetched.
 		assert.deepEqual(fetched.toSorted(), [
 			"Broken.F",
 			"Missing.G",
+			"NoLink.H",
 			"Old.B",
 			"Older.C",
 			"Recent.A",

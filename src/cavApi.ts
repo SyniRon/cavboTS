@@ -76,7 +76,7 @@ export const searchRosterByPosition = (search: string) =>
 
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
-	const id = /\/\d+\/(\d+)\.jpg$/.exec(milpac.uniformUrl)?.[1];
+	const id = /\/\d+\/(\d+)\.jpg/.exec(milpac.uniformUrl)?.[1];
 	return id && `https://7cav.us/rosters/profile/${id}`;
 }
 

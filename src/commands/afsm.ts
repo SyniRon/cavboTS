@@ -32,6 +32,8 @@ export const rosterUnreadable =
 	"❌ The 7Cav API sent a roster the bot can't read, so it can't check it.";
 export const emptyRoster = (department: Department) =>
 	`❌ The 7Cav API sent an empty ${department} roster. A department always has members, so try again in a few minutes.`;
+export const eligibleHeading = (department: Department) =>
+	`The following ${department} members are eligible for AFSM:`;
 export const noneEligible = (department: Department) =>
 	`No ${department} members found eligible for AFSM`;
 export const skipped = (count: number) =>
@@ -43,7 +45,7 @@ const serviceRecordTypes = new Set([
 	"RECORD_TYPE_ELOA",
 	"RECORD_TYPE_DISCHARGE",
 ]);
-// Records that name the department or that take a member out of the regiment.
+// Words of records that take a member out of the regiment.
 const relevantWords = ["ELOA", "Discharge", "Retired"];
 // A relevant record that ends service. "Relieved" counts only on a record
 // that names the department, and "Returned from ELOA" counts too.
@@ -121,7 +123,6 @@ export async function afsmReply(
 ) {
 	const roster = await lookups.searchRosterByPosition(department);
 	if (roster === "unreadable") return rosterUnreadable;
-	// The API answers a search with no match with an empty roster, never a 404.
 	if (typeof roster === "string") return lookupFailed;
 	const members = Object.values(roster.profiles);
 	if (members.length === 0) {
@@ -166,7 +167,7 @@ export async function afsmReply(
 	return [
 		disclaimer,
 		eligible.length > 0
-			? `The following ${department} members are eligible for AFSM:`
+			? eligibleHeading(department)
 			: noneEligible(department),
 		...eligible.map(
 			(member) =>
