@@ -2,9 +2,17 @@ import enlist from "./enlist.ts";
 import gamertagSearch from "./gamertagSearch.ts";
 import milpac from "./milpac.ts";
 import ping from "./ping.ts";
+import s6ItCheck from "./s6ItCheck.ts";
 import type { Command } from "./types.ts";
 import zulu from "./zulu.ts";
 
 // Every slash command the bot has. On login the bot makes the guild's
 // commands match this list, so a command removed here leaves Discord too.
-export const commands: Command[] = [enlist, gamertagSearch, milpac, ping, zulu];
+export const commands: Command[] = [
+	enlist,
+	gamertagSearch,
+	milpac,
+	ping,
+	s6ItCheck,
+	zulu,
+];
