@@ -152,7 +152,10 @@ describe("awolReport", () => {
 				[member("Away.A", "2026-05-01 08:00:00")],
 				[
 					loa("Away.A", "LOA_STATE_ENDED", "2026-05-02", "2026-05-11", "10"),
-					loa("Away.A", "LOA_STATE_OPEN", "2026-05-29", "2026-06-05", "11"),
+					// Ends today, which still counts as on LOA.
+					loa("Away.A", "LOA_STATE_OPEN", "2026-05-29", "2026-05-31", "11"),
+					// June has no 31st, so this LOA covers nothing.
+					loa("Away.A", "LOA_STATE_OPEN", "2026-05-12", "2026-06-31", "12"),
 				],
 			),
 		);
@@ -215,6 +218,8 @@ describe("awolReport", () => {
 				t,
 				[
 					member("Blank.A", ""),
+					// 2026 is no leap year.
+					member("Leap.E", "2026-02-29 08:00:00"),
 					member("NoLink.B", "2026-05-01 08:00:00", { uniformUrl: "" }),
 					member("Tester.B", "2026-01-01 08:00:00"),
 					member("Big.C", "2026-01-01 08:00:00", {
@@ -226,7 +231,7 @@ describe("awolReport", () => {
 		);
 		assert.ok(typeof report !== "string");
 		assert.deepEqual(report.rows, []);
-		assert.equal(report.skipped, 2);
+		assert.equal(report.skipped, 3);
 	});
 
 	for (const [name, roster, want] of [

@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import {
+	type APIActionRowComponent,
+	type APIButtonComponent,
 	type ButtonInteraction,
+	type ChatInputCommandInteraction,
 	type InteractionReplyOptions,
 	MessageFlags,
 	MessageFlagsBitField,
 } from "discord.js";
+import { sql } from "drizzle-orm";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
 import {
@@ -13,7 +17,9 @@ import {
 	paginate,
 	readList,
 	saveList,
+	sendPages,
 	turnPage,
+	unsavedNote,
 } from "./pagedList.ts";
 
 const day = 86_400_000;
@@ -68,29 +74,78 @@ describe("paginate", () => {
 // a slow test that mocks it drops the results before it.
 const quiet = (t: TestContext) => t.mock.method(log, "info", () => {});
 
-type Answer = { via: "reply" | "update"; ephemeral: boolean; title?: string };
+type Answer = {
+	via: "deferUpdate" | "editReply" | "followUp";
+	ephemeral?: boolean;
+	content?: string;
+	title?: string;
+	disabled?: (boolean | undefined)[];
+};
 
-function press(customId: string, userId: string, messageFlags = 0) {
-	const answers: (Answer & { content?: string })[] = [];
+// Records each answer, with the embed title and the arrows' disabled flags.
+function recorder() {
+	const answers: Answer[] = [];
 	const answer =
-		(via: Answer["via"]) => async (options: InteractionReplyOptions) => {
+		(via: Answer["via"]) =>
+		async (options: InteractionReplyOptions = {}) => {
 			const [embed] = options.embeds ?? [];
+			const [row] = options.components ?? [];
+			const buttons =
+				row && "toJSON" in row
+					? (row.toJSON() as APIActionRowComponent<APIButtonComponent>)
+							.components
+					: undefined;
 			answers.push({
 				via,
-				ephemeral: options.flags === MessageFlags.Ephemeral,
+				...(options.flags === MessageFlags.Ephemeral && { ephemeral: true }),
 				...(options.content && { content: options.content }),
 				...(embed && "toJSON" in embed && { title: embed.toJSON().title }),
+				...(buttons && { disabled: buttons.map((button) => button.disabled) }),
 			});
 		};
+	return { answers, answer };
+}
+
+function press(customId: string, userId: string, messageFlags = 0) {
+	const { answers, answer } = recorder();
 	const interaction = {
 		customId,
 		user: { id: userId },
 		message: { flags: new MessageFlagsBitField(messageFlags) },
-		reply: answer("reply"),
-		update: answer("update"),
+		deferUpdate: answer("deferUpdate"),
+		editReply: answer("editReply"),
+		followUp: answer("followUp"),
 	};
 	return { interaction: interaction as unknown as ButtonInteraction, answers };
 }
+
+describe("sendPages", () => {
+	it("shows page 1 alone with the unsaved note when the save fails", async (t) => {
+		t.mock.method(log, "error", () => {});
+		const db = await testDatabase();
+		await db.execute(sql`drop table bot.paged_lists`);
+		const { answers, answer } = recorder();
+		const interaction = {
+			commandName: "awol",
+			user: { id: "1" },
+			editReply: answer("editReply"),
+		};
+		await sendPages(
+			interaction as unknown as ChatInputCommandInteraction,
+			db,
+			pages,
+			ranAt,
+		);
+		assert.deepEqual(answers, [
+			{
+				via: "editReply",
+				content: unsavedNote,
+				title: "a",
+				disabled: [true, true],
+			},
+		]);
+	});
+});
 
 describe("turnPage", () => {
 	it("turns the runner's message, and gives anyone else a private copy they turn in place", async (t) => {
@@ -106,12 +161,17 @@ describe("turnPage", () => {
 		const copy = press(`page:${key}:0`, "2", MessageFlags.Ephemeral);
 		await turnPage(copy.interaction, db, now);
 
+		// Page 2 of 2 disables ▶, and page 1 disables ◀.
+		const last = [false, true];
 		assert.deepEqual(
 			[...runner.answers, ...other.answers, ...copy.answers],
 			[
-				{ via: "update", ephemeral: false, title: "b" },
-				{ via: "reply", ephemeral: true, title: "b" },
-				{ via: "update", ephemeral: false, title: "a" },
+				{ via: "deferUpdate" },
+				{ via: "editReply", title: "b", disabled: last },
+				{ via: "deferUpdate" },
+				{ via: "followUp", ephemeral: true, title: "b", disabled: last },
+				{ via: "deferUpdate" },
+				{ via: "editReply", title: "a", disabled: [true, false] },
 			],
 		);
 	});
@@ -123,7 +183,8 @@ describe("turnPage", () => {
 		const { interaction, answers } = press(`page:${key}:1`, "1");
 		await turnPage(interaction, db, new Date(+ranAt + 31 * day));
 		assert.deepEqual(answers, [
-			{ via: "reply", ephemeral: true, content: expiredNote },
+			{ via: "deferUpdate" },
+			{ via: "followUp", ephemeral: true, content: expiredNote },
 		]);
 	});
 });

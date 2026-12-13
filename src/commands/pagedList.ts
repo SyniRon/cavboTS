@@ -5,6 +5,7 @@ import {
 	ButtonStyle,
 	type ChatInputCommandInteraction,
 	EmbedBuilder,
+	type InteractionReplyOptions,
 	MessageFlags,
 } from "discord.js";
 import { and, eq, gte, lt } from "drizzle-orm";
@@ -173,8 +174,10 @@ export async function turnPage(
 	database: Database,
 	now = new Date(),
 ) {
-	const note = (content: string) =>
-		interaction.reply({ content, flags: MessageFlags.Ephemeral });
+	// Discord drops a press not answered in 3 seconds, so answer before the read.
+	await interaction.deferUpdate();
+	const privately = (options: InteractionReplyOptions) =>
+		interaction.followUp({ ...options, flags: MessageFlags.Ephemeral });
 	const [, key = "", index = ""] = pageId.exec(interaction.customId) ?? [];
 	const i = Number(index);
 	let list: SavedList | undefined;
@@ -182,7 +185,7 @@ export async function turnPage(
 		list = key ? await readList(database, key, now) : undefined;
 	} catch (err) {
 		log.error("paged_list_unread", { key, err });
-		return note(unreadableNote);
+		return privately({ content: unreadableNote });
 	}
 	log.info("page_turned", {
 		key,
@@ -191,7 +194,7 @@ export async function turnPage(
 		found: list !== undefined,
 	});
 	const page = list?.pages[i];
-	if (!list || !page) return note(expiredNote);
+	if (!list || !page) return privately({ content: expiredNote });
 	const message = {
 		embeds: [embedOf(page, list.ranAt)],
 		components: [arrows(list.key, i, list.pages.length)],
@@ -200,6 +203,6 @@ export async function turnPage(
 		interaction.user.id === list.runnerId ||
 		interaction.message.flags.has(MessageFlags.Ephemeral)
 	)
-		return interaction.update(message);
-	return interaction.reply({ ...message, flags: MessageFlags.Ephemeral });
+		return interaction.editReply(message);
+	return privately(message);
 }

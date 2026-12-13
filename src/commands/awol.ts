@@ -47,19 +47,23 @@ export function daysAwol(
 	return Math.max(0, accountable - requiredDays);
 }
 
-// A YYYY-MM-DD date as a UTC day, or undefined when it doesn't read.
-function isoDay(date: string) {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
-	const at = Date.parse(date);
-	return Number.isNaN(at) ? undefined : utcDay(at);
+// A UTC date and time in `form` as a UTC day, or undefined when it doesn't
+// read. The round trip refuses a date such as 2026-02-30, which Date.parse
+// moves into March.
+function utcDayOf(text: string, form: RegExp) {
+	if (!form.test(text)) return undefined;
+	const iso = text.replace(" ", "T");
+	const at = Date.parse(iso.length === 10 ? iso : `${iso}Z`);
+	if (Number.isNaN(at) || !new Date(at).toISOString().startsWith(iso))
+		return undefined;
+	return utcDay(at);
 }
 
-// The forum's "2026-05-15 13:04:05", in UTC, as a UTC day.
-function lastPostDay(date: string) {
-	if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(date)) return undefined;
-	const at = Date.parse(`${date.replace(" ", "T")}Z`);
-	return Number.isNaN(at) ? undefined : utcDay(at);
-}
+// An LOA's YYYY-MM-DD date.
+const isoDay = (date: string) => utcDayOf(date, /^\d{4}-\d{2}-\d{2}$/);
+// The forum's "2026-05-15 13:04:05", in UTC.
+const lastPostDay = (date: string) =>
+	utcDayOf(date, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
 
 // The LOAs that count and the needs-review ones, keyed by the Subject's forum
 // user ID. A username is never compared, so a rename keeps a trooper's LOAs.
@@ -306,8 +310,8 @@ export function awolFile(report: AwolReport, now: Date) {
 		...(all[i - 1]?.heading === heading ? [] : ["", heading]),
 		`${row.username} ${figures(row)}`,
 		`  ${row.profileUrl}`,
-		...tagsOf(row).flatMap(({ label, url }) =>
-			url ? [`  ${label}: ${url}`] : [],
+		...tagsOf(row).map(({ label, url }) =>
+			url ? `  ${label}: ${url}` : `  ${label}`,
 		),
 	]);
 	return [...header, ...body, ""].join("\n");
