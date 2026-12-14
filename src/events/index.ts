@@ -1,4 +1,3 @@
-import gatewayOutage from "./gatewayOutage.ts";
 import guildAvailable from "./guildAvailable.ts";
 import guildMembersChunk from "./guildMembersChunk.ts";
 import guildRoleDelete from "./guildRoleDelete.ts";
@@ -13,5 +12,4 @@ export const events: Event[] = [
 	guildAvailable,
 	guildMembersChunk,
 	guildRoleDelete,
-	...gatewayOutage,
 ];

@@ -24,18 +24,27 @@ describe("gateway watch", () => {
 		return lines;
 	}
 
-	it("pages once for an outage that lasts a minute, however long it goes on", (t) => {
+	it("pages once for an outage that lasts a minute, and again for the next one", (t) => {
 		const lines = capture(t);
 		const watch = createGatewayWatch();
 		watch.offline();
-		mock.timers.tick(minute - 1);
+		mock.timers.tick(minute / 2);
+		watch.offline();
+		mock.timers.tick(minute / 2 - 1);
 		assert.deepEqual(lines, []);
 		mock.timers.tick(1);
+		assert.deepEqual(lines, ["gateway_offline"]);
 		watch.offline();
 		mock.timers.tick(10 * minute);
 		assert.deepEqual(lines, ["gateway_offline"]);
 		watch.online();
-		assert.deepEqual(lines, ["gateway_offline", "gateway_back_online"]);
+		watch.offline();
+		mock.timers.tick(minute);
+		assert.deepEqual(lines, [
+			"gateway_offline",
+			"gateway_back_online",
+			"gateway_offline",
+		]);
 	});
 
 	it("sends nothing for an outage that ends sooner", (t) => {
@@ -46,15 +55,5 @@ describe("gateway watch", () => {
 		watch.online();
 		mock.timers.tick(minute);
 		assert.deepEqual(lines, []);
-	});
-
-	it("times an outage from its start, not from each failed reconnect", (t) => {
-		const lines = capture(t);
-		const watch = createGatewayWatch();
-		watch.offline();
-		mock.timers.tick(minute / 2);
-		watch.offline();
-		mock.timers.tick(minute / 2);
-		assert.deepEqual(lines, ["gateway_offline"]);
 	});
 });
