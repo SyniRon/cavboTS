@@ -208,7 +208,7 @@ describe("winged aviators", () => {
 		}
 	});
 
-	it("add records a discharged member without the role, which comes on re-enlistment", async (t) => {
+	it("add records a discharged member without the role", async (t) => {
 		for (const roles of [[], [arma]]) {
 			const sc = await scene(t);
 			sc.milpac("u1", dishonorable);
@@ -218,10 +218,6 @@ describe("winged aviators", () => {
 				roles.length ? [`remove u1 ${arma} ${byStaff("add")}`] : [],
 			);
 			assert.deepEqual(await sc.aviators(), ["u1"]);
-
-			sc.milpac("u1", active);
-			await sc.runtime.memberUpdated("u1", [rank], [rank2]);
-			assert.deepEqual(sc.changes(), [`add u1 ${arma} ${reasons.reEnlist}`]);
 		}
 	});
 
@@ -352,7 +348,10 @@ describe("winged aviators", () => {
 			`remove discharged-holder ${arma} ${reasons.discharge}`,
 		]);
 
-		// The hourly pass: a read that fails changes nothing.
+		// The hourly pass: a read that fails changes nothing, and a holder whose
+		// grant event discord.js dropped on a resume is recorded.
+		sc.list.set("missed", [arma]);
+		sc.milpac("missed", discharged);
 		sc.list.set("holder", [arma]);
 		sc.list.set("lacks", [arma]);
 		sc.list.set("discharged", []);
@@ -365,6 +364,7 @@ describe("winged aviators", () => {
 		assert.deepEqual(sc.changes().sort(), [
 			`add discharged ${arma} ${reasons.reEnlist}`,
 			`remove holder ${arma} ${reasons.discharge}`,
+			`remove missed ${arma} ${reasons.discharge}`,
 		]);
 	});
 

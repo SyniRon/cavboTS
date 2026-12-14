@@ -4,7 +4,8 @@ import { wingedAviators } from "../wingedAviators/discord.ts";
 import type { Event } from "./types.ts";
 
 // With no partials, discord.js fires this only for a member it had cached,
-// so the roles before are known.
+// so the roles before are known. It drops the updates a resume replays: a
+// pass records a missed hand grant, but a missed hand removal goes unseen.
 export default {
 	name: Events.GuildMemberUpdate,
 	execute: (before, after) =>

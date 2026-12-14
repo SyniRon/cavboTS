@@ -217,19 +217,19 @@ function createGameAviators(
 		return leftHolding === holds;
 	}
 
-	// The startup pass records every role holder first, and gives the role
-	// back by the startup reason, since it can't tell what happened while the
-	// bot was down.
+	// Every pass records the role holders first, since discord.js drops the
+	// member events a resume replays. The startup pass gives the role back by
+	// the startup reason, since it can't tell what happened while the bot was
+	// down.
 	async function pass(
 		list: ReadonlyMap<string, readonly string[]>,
 		startup: boolean,
 	) {
-		if (startup)
-			for (const [id, roles] of list)
-				if (roles.includes(roleId))
-					await serial(id, async () => {
-						if (!(await isAviator(id))) await record(id);
-					});
+		for (const [id, roles] of list)
+			if (roles.includes(roleId))
+				await serial(id, async () => {
+					if (!(await isAviator(id))) await record(id);
+				});
 		const ids = await db
 			.select({ id: wingedAviators.memberId })
 			.from(wingedAviators)
