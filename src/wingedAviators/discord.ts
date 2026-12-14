@@ -25,6 +25,12 @@ export const wingedAviators = createWingedAviators(
 				? new Map(list.members.map((m) => [m.id, [...m.roles.cache.keys()]]))
 				: undefined;
 		},
+		roles: (id) => {
+			const member = client.guilds.cache
+				.get(env.guildId)
+				?.members.cache.get(id);
+			return member && [...member.roles.cache.keys()];
+		},
 		milpac: getMilpacByDiscordId,
 		sleep: (ms) => sleep(ms),
 	},

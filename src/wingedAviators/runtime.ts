@@ -60,6 +60,9 @@ export type AviatorDiscord = {
 	// with the bot connected. A pass over a list still arriving would find
 	// nobody in the server.
 	members(): ReadonlyMap<string, readonly string[]> | undefined;
+	// The member's roles now, or undefined when they aren't in the server. A
+	// pass reads them at each member, since its member list ages as it runs.
+	roles(memberId: string): readonly string[] | undefined;
 	milpac(discordId: string): Promise<Pick<Milpac, "primary"> | LookupMiss>;
 	sleep(ms: number): Promise<void>;
 };
@@ -228,21 +231,20 @@ function createGameAviators(
 		for (const [id, roles] of list)
 			if (roles.includes(roleId))
 				await serial(id, async () => {
-					if (!(await isAviator(id))) await record(id);
+					const holds = discord.roles(id)?.includes(roleId);
+					if (holds && !(await isAviator(id))) await record(id);
 				});
 		const ids = await db
 			.select({ id: wingedAviators.memberId })
 			.from(wingedAviators)
 			.where(eq(wingedAviators.roleId, roleId));
 		const giveReason = startup ? reasons.startup : reasons.reEnlist;
-		for (const { id } of ids) {
-			const roles = list.get(id);
-			if (!roles) continue;
+		for (const { id } of ids)
 			await serial(id, async () => {
-				if (await isAviator(id))
+				const roles = discord.roles(id);
+				if (roles && (await isAviator(id)))
 					await check(id, roles.includes(roleId), giveReason);
 			});
-		}
 	}
 
 	async function run() {

@@ -70,6 +70,7 @@ async function scene(
 	const calls: string[] = [];
 	const errors = new Map<string, unknown>();
 	const milpacs = new Map<string, string | LookupMiss>();
+	const held = new Map<string, Promise<void>>();
 	const sleeps: { ms: number; wake: () => void }[] = [];
 	let woken = 0;
 	const s = {
@@ -80,6 +81,15 @@ async function scene(
 		list: new Map<string, string[]>() as Map<string, string[]> | undefined,
 		milpac: (id: string, position: string | LookupMiss) =>
 			milpacs.set(id, position),
+		// The member's milpac reads wait from now until the returned release.
+		holdMilpac(id: string) {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			held.set(id, promise);
+			return () => {
+				held.delete(id);
+				resolve();
+			};
+		},
 		// Returns the role changes since the last call.
 		changes() {
 			return calls.splice(0);
@@ -112,8 +122,11 @@ async function scene(
 			const err = errors.get(id);
 			if (err) throw err;
 		},
-		members: () => s.list,
+		// A copy, as the member list gives.
+		members: () => s.list && new Map(s.list),
+		roles: (id) => s.list?.get(id),
 		async milpac(id) {
+			await held.get(id);
 			const found = milpacs.get(id) ?? "not_found";
 			return found === "not_found" || found === "failed"
 				? found
@@ -368,6 +381,29 @@ describe("winged aviators", () => {
 		]);
 	});
 
+	it("a pass leaves out a holder whose role was taken by hand while it ran", async (t) => {
+		const sc = await scene(t);
+		await sc.seed("blocker");
+		sc.milpac("blocker", active);
+		sc.milpac("removed", active);
+		sc.list = new Map([
+			["blocker", [arma]],
+			["removed", [arma]],
+		]);
+		// The blocker's own update holds its lock, so the pass waits there.
+		const release = sc.holdMilpac("blocker");
+		const blocked = sc.runtime.memberUpdated("blocker", [arma, rank], [arma]);
+		sc.runtime.start();
+		await new Promise((resolve) => setImmediate(resolve));
+
+		sc.list.set("removed", []);
+		await sc.runtime.memberUpdated("removed", [arma], []);
+		release();
+		await blocked;
+		await sc.slept(1);
+		assert.deepEqual(await sc.aviators(), ["blocker"]);
+	});
+
 	it("gives each game's role its own winged aviators", async (t) => {
 		const sc = await scene(t, { Arma: arma, DCS: dcs });
 		sc.milpac("u1", active);
@@ -383,7 +419,6 @@ describe("winged aviators", () => {
 
 		// The startup pass records each holder under the role they hold, and a
 		// discharge takes both roles.
-		await sc.runtime.memberUpdated("u2", [arma], []);
 		sc.milpac("u1", discharged);
 		sc.list = undefined;
 		sc.runtime.start();
