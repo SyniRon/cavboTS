@@ -7,6 +7,7 @@ import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
 import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
+import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
 import { startPanel } from "./panel/server.ts";
@@ -29,6 +30,7 @@ function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 }
 
 for (const event of events) listen(event);
+watchGateway(client);
 
 // The panel reads the roles from discord.js's cache, which the Guilds intent
 // keeps current.
