@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions } from "@tanstack/react-query";
-import { hc } from "hono/client";
+import { hc, type InferRequestType, type InferResponseType } from "hono/client";
 import type { PanelApi } from "../../src/panel/server.ts";
 
 const api = hc<PanelApi>("/api");
@@ -110,10 +110,82 @@ export async function saveFoxholeGroup(json: {
 	return failed(res);
 }
 
+const foxhole = api.foxhole;
+
+export type FoxholePage = InferResponseType<typeof foxhole.$get, 200>;
+export type FoxholeWait = InferResponseType<typeof foxhole.$get, 503>;
+export type PreviewBody = InferRequestType<
+	typeof foxhole.preview.$post
+>["json"];
+export type Preview = InferResponseType<typeof foxhole.preview.$post, 200>;
+export type ActionBody = InferRequestType<typeof foxhole.actions.$post>["json"];
+
+// A partial member list answers 503 with its progress, which the page shows
+// while it asks again. A running action's progress is asked for every 3 s.
 export const foxholeQuery = queryOptions({
 	queryKey: ["foxhole"],
 	queryFn: async () => {
-		const res = await api.foxhole.$get();
-		return res.status === 200 ? res.json() : failed(res);
+		const res = await foxhole.$get();
+		return res.status === 200 || res.status === 503 ? res.json() : failed(res);
 	},
+	refetchInterval: ({ state: { data } }) =>
+		!data ? false : "refused" in data ? 5000 : data.running ? 3000 : false,
 });
+
+export async function saveFoxholeNote(
+	memberId: string,
+	json: { before: string; note: string },
+) {
+	const res = await foxhole.notes[":memberId"].$put({
+		param: { memberId },
+		json,
+	});
+	if (
+		res.status === 200 ||
+		res.status === 409 ||
+		res.status === 422 ||
+		res.status === 503
+	)
+		return res.json();
+	return failed(res);
+}
+
+export async function saveApprovals(json: {
+	op: "approve" | "clear";
+	memberIds: string[];
+}) {
+	const res = await foxhole.approvals.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 503)
+		return res.json();
+	return failed(res);
+}
+
+export async function previewAction(json: PreviewBody) {
+	const res = await foxhole.preview.$post({ json });
+	if (
+		res.status === 200 ||
+		res.status === 422 ||
+		res.status === 502 ||
+		res.status === 503
+	)
+		return res.json();
+	return failed(res);
+}
+
+export async function startAction(json: ActionBody) {
+	const res = await foxhole.actions.$post({ json });
+	if (
+		res.status === 200 ||
+		res.status === 409 ||
+		res.status === 422 ||
+		res.status === 503
+	)
+		return res.json();
+	return failed(res);
+}
+
+export async function stopAction(reportId: number) {
+	const res = await foxhole.stop.$post({ json: { reportId } });
+	if (res.status === 200 || res.status === 409) return res.json();
+	return failed(res);
+}

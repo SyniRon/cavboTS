@@ -13,7 +13,8 @@ import {
 	sessionQuery,
 	settingsQuery,
 } from "./api.ts";
-import { Console, PageTitle } from "./console.tsx";
+import { Console } from "./console.tsx";
+import { Foxhole } from "./foxhole.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
 import { NoAccess, NotFound, PanelErrorView } from "./status.tsx";
@@ -68,8 +69,7 @@ const foxholeRoute = createRoute({
 	getParentRoute: () => sessionRoute,
 	path: "/foxhole",
 	loader: ({ context }) => context.queryClient.fetchQuery(foxholeQuery),
-	// A placeholder until the Foxhole page lands.
-	component: () => <PageTitle title="Foxhole" />,
+	component: Foxhole,
 });
 
 export const router = createRouter({

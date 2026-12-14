@@ -36,6 +36,7 @@
 	--btn-edge-l: #3b3b3b;
 	--danger-hi: #c84448;
 	--ok: #509652;
+	--flag: #e8a33d;
 }
 
 body {
@@ -516,4 +517,275 @@ a:hover {
 .errtext {
 	margin-top: 6px;
 	font-size: 13px;
+}
+
+/* The Foxhole page. */
+.fx-tabs {
+	margin-bottom: 12px;
+	--tab-border-color: var(--line-2);
+}
+.fx-tab {
+	padding: 9px 16px;
+	font-size: 15px;
+	color: var(--text-hi);
+	border-radius: 0;
+}
+.fx-tab:hover {
+	background: var(--surface-2);
+}
+.fx-tab[data-active] {
+	background: var(--surface-2);
+	border-color: var(--gold);
+}
+.ct {
+	color: var(--text-mute);
+	font-variant-numeric: tabular-nums;
+}
+.status {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 14px;
+	align-items: center;
+	margin-bottom: 12px;
+	padding: 8px 14px;
+	font-size: 14px;
+	color: var(--text-hi);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--gold);
+}
+.status b {
+	font-weight: 500;
+}
+.status .bar {
+	width: 140px;
+	--progress-section-color: var(--gold);
+	background: var(--surface-3);
+	border-radius: 0;
+}
+.status .end {
+	margin-left: auto;
+}
+.mantine-Button-root.sm {
+	padding: 4px 8px;
+	font-size: 13px;
+}
+.mantine-Button-root[data-variant="default"].dl {
+	color: #ff9a9d;
+	border-color: #8e2d31 var(--danger-hi) var(--danger-hi) #8e2d31;
+}
+.block-header:has(.danger-title) {
+	border-bottom-color: var(--danger-hi);
+}
+.scroll {
+	overflow-x: auto;
+}
+.tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 14px;
+	align-items: center;
+}
+.search {
+	width: 240px;
+}
+.filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	align-items: center;
+	font-size: 14px;
+}
+.filters button {
+	padding: 3px 0;
+	font: inherit;
+	color: var(--text-hi);
+	background: none;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	cursor: pointer;
+}
+.filters button[aria-pressed="true"] {
+	border-bottom-color: var(--gold);
+}
+.fx-list {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+.fx-list :where(thead th) {
+	padding: 7px 10px 5px;
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-mute);
+	border-bottom: 1px solid var(--line);
+}
+.fx-list :where(td) {
+	padding: 5px 10px;
+	color: var(--text-hi);
+	border-top: 1px solid var(--line);
+	vertical-align: top;
+}
+.fx-list :where(tbody tr:first-child td) {
+	border-top: 0;
+}
+.fx-list :where(tr[data-selected] td) {
+	background: var(--gold-tint);
+}
+.fx-list :where(tr[data-selected] td.ck) {
+	box-shadow: inset 3px 0 0 var(--gold);
+}
+.fx-list .ck {
+	width: 34px;
+	padding-left: 12px;
+}
+.fx-list .ck .mantine-Checkbox-root {
+	margin-top: 3px;
+}
+.fx-list .num {
+	width: 44px;
+}
+.fx-list :where(.selhidden th) {
+	padding: 6px 12px;
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-mute);
+	background: var(--surface-2);
+}
+.fx-list :where(.selhidden tr:last-child td) {
+	border-bottom: 1px solid var(--line-2);
+}
+.fx-list code,
+.paste {
+	font-family: ui-monospace, monospace;
+	font-size: 13px;
+	color: var(--text-hi);
+}
+.nw {
+	white-space: nowrap;
+}
+.nm,
+.nt,
+.rk {
+	color: var(--text-hi);
+}
+.un {
+	font-size: 13px;
+	color: var(--text-mute);
+}
+.mt {
+	font-size: 12px;
+	color: var(--text-mute);
+}
+.fl {
+	color: var(--flag);
+}
+.ap {
+	color: var(--gold);
+}
+.pn {
+	display: block;
+	font-size: 13px;
+	color: var(--text);
+}
+.note-c {
+	color: var(--text);
+}
+.ed {
+	margin-left: 4px;
+	font-size: 13px;
+}
+.ed.add {
+	margin-left: 0;
+	color: var(--text-mute);
+}
+.noteedit {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+.noteinput {
+	flex: 1;
+	max-width: 320px;
+}
+.noterefusal {
+	margin-top: 4px;
+	font-size: 13px;
+	color: #ff9a9d;
+}
+.selbar {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	padding: 10px 14px;
+	background: var(--surface-2);
+	border-top: 2px solid var(--gold);
+}
+.selct {
+	margin-right: 6px;
+	font-size: 14px;
+	color: var(--text-hi);
+}
+.selbar .clr {
+	margin-left: auto;
+	font-size: 13px;
+}
+.tally b,
+.ln b {
+	font-weight: 500;
+	color: var(--text-hi);
+}
+.rl2 {
+	display: grid;
+	grid-template-columns: 130px minmax(0, 1fr);
+	gap: 2px 10px;
+	font-size: 14px;
+	color: var(--text-hi);
+}
+.rh {
+	color: var(--text-mute);
+}
+.field-hint.inl {
+	margin: 0;
+}
+.three {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0 12px;
+	align-items: start;
+}
+.radios {
+	display: flex;
+	gap: 14px;
+}
+.radios.stack {
+	flex-direction: column;
+	gap: 6px;
+}
+.gap {
+	margin-top: 10px;
+}
+.ln {
+	font-size: 14px;
+	color: var(--text-hi);
+}
+@media (max-width: 1100px) {
+	.three {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+.fx-list + .block-row,
+.scroll + .block-row {
+	border-top: 1px solid var(--line);
+}
+.fx-log :where(td:not(:last-child)) {
+	width: 1%;
+	white-space: nowrap;
 }
