@@ -1,11 +1,9 @@
 import {
 	contextLinesIntegration,
-	dedupeIntegration,
 	init,
 	linkedErrorsIntegration,
 	nodeContextIntegration,
 	onUncaughtExceptionIntegration,
-	onUnhandledRejectionIntegration,
 } from "@sentry/node";
 import { log } from "./log.ts";
 
@@ -23,16 +21,15 @@ if (dsn)
 		environment: process.env.APP_ENV,
 		release,
 		// Errors only. The defaults also record requests, and their URLs carry
-		// interaction tokens and the panel's OAuth codes.
+		// interaction tokens and the panel's OAuth codes. No rejection handler:
+		// Node raises an unhandled rejection as an uncaught exception, which
+		// ends the process as without Sentry. Sentry's would ignore AbortErrors.
 		defaultIntegrations: false,
 		integrations: [
 			linkedErrorsIntegration(),
-			dedupeIntegration(),
 			nodeContextIntegration(),
 			contextLinesIntegration(),
 			onUncaughtExceptionIntegration(),
-			// An unhandled rejection still ends the process, as without Sentry.
-			onUnhandledRejectionIntegration({ mode: "strict" }),
 		],
 	});
 

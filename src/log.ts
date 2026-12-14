@@ -22,20 +22,24 @@ const configured = levels.indexOf(
 
 // Runs in catch paths, so it must not throw on circular or bigint values. An
 // Error logs its stack alone, and depth 0 hides nested ones: an Error's own
-// properties can hold a URL with an interaction token.
+// properties can hold a URL with an interaction token. Sentry gets this text
+// too, and so hides the same.
+function text(value: unknown): string {
+	return value instanceof Error
+		? (value.stack ?? value.message)
+		: typeof value === "object" && value !== null
+			? inspect(value, {
+					breakLength: Infinity,
+					compact: true,
+					depth: 0,
+					customInspect: false,
+				})
+			: String(value);
+}
+
 function format(value: unknown): string {
-	const text =
-		value instanceof Error
-			? (value.stack ?? value.message)
-			: typeof value === "object" && value !== null
-				? inspect(value, {
-						breakLength: Infinity,
-						compact: true,
-						depth: 0,
-						customInspect: false,
-					})
-				: String(value);
-	return text === "" || /[\s"=\\]/.test(text) ? JSON.stringify(text) : text;
+	const raw = text(value);
+	return raw === "" || /[\s"=\\]/.test(raw) ? JSON.stringify(raw) : raw;
 }
 
 function write(level: Level, msg: string, fields: Fields = {}) {
@@ -56,16 +60,20 @@ function write(level: Level, msg: string, fields: Fields = {}) {
 // has no stack, so it goes with the other fields.
 function report(msg: string, fields: Fields = {}) {
 	const { err, ...rest } = fields;
+	const extras = (values: object) =>
+		Object.fromEntries(
+			Object.entries(values).map(([key, value]) => [key, text(value)]),
+		);
 	withScope((scope) => {
 		scope.setTag("msg", msg);
 		if (typeof fields.command === "string")
 			scope.setTag("command", fields.command);
 		scope.setFingerprint(["{{ default }}", msg]);
 		if (err instanceof Error) {
-			scope.setExtras(rest);
+			scope.setExtras(extras(rest));
 			captureException(err);
 		} else {
-			scope.setExtras(fields);
+			scope.setExtras(extras(fields));
 			captureMessage(msg, "error");
 		}
 	});

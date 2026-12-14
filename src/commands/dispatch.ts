@@ -58,9 +58,9 @@ async function replyError(interaction: ChatInputCommandInteraction) {
 		if (!interaction.deferred && !interaction.replied)
 			await interaction.reply(privately);
 		else if (interaction.replied) await interaction.followUp(privately);
-		// A deferred reply's first message fills its placeholder and keeps the
-		// visibility the defer chose, whatever flags it carries.
-		else
+		else {
+			// A deferred reply's first message fills its placeholder and keeps the
+			// visibility the defer chose, whatever flags it carries.
 			await interaction.editReply(errorReply).catch((err: unknown) => {
 				// Someone deleted the placeholder while the command ran.
 				if (
@@ -70,6 +70,7 @@ async function replyError(interaction: ChatInputCommandInteraction) {
 					return interaction.followUp(privately);
 				throw err;
 			});
+		}
 	} catch (err) {
 		log.error("error_reply_failed", { command: interaction.commandName, err });
 	}
