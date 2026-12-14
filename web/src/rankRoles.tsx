@@ -50,19 +50,19 @@ export function RankRoles() {
 	const { rankRoles } = data;
 	const queryClient = useQueryClient();
 	const stored = storedOf(rankRoles);
-	// The admin's change, with the version it started from, so a save over
-	// someone else's answers stale. A saved draft holds the pickers until the
-	// page has its version.
+	// The fields the admin changed, with the version they started from, so a
+	// save over someone else's answers stale. A saved draft holds the pickers
+	// until the page has its version.
 	const [edit, setDraft] = useState<{
 		version: number;
-		values: Values;
+		changes: Values;
 		saved?: true;
 	}>();
 	const draft =
 		edit?.saved && rankRoles.version >= edit.version ? undefined : edit;
 	const [refusal, setRefusal] = useState<keyof typeof refusals>();
 	const [dropped, setDropped] = useState<{ n: number | null }>();
-	const values = draft?.values ?? stored;
+	const values = { ...stored, ...draft?.changes };
 	const changed = Object.keys(values).filter((f) => values[f] !== stored[f]);
 
 	const roles = new Map(
@@ -86,19 +86,15 @@ export function RankRoles() {
 			}
 			setDropped(undefined);
 			if ("refused" in result) {
-				// Only the fields this admin changed go over the newer save.
-				const mine = Object.fromEntries(
-					Object.entries(values).filter(([f, id]) => id !== stored[f]),
-				);
-				// Nothing was saved, so a failed refresh shows its error page.
+				// Nothing was saved, so a failed refresh shows its error page. A
+				// fetch begun before the refusal could hold the older roles.
+				await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
 				const fresh = await queryClient.fetchQuery(settingsQuery);
 				if (result.refused !== "stale") return setRefusal(result.refused);
 				if (!draft) return setRefusal("overtaken");
+				// Only the fields this admin changed go over the newer save.
 				setRefusal("stale");
-				setDraft({
-					version: fresh.rankRoles.version,
-					values: { ...storedOf(fresh.rankRoles), ...mine },
-				});
+				setDraft({ version: fresh.rankRoles.version, changes: draft.changes });
 				return;
 			}
 			setRefusal(undefined);
@@ -107,7 +103,11 @@ export function RankRoles() {
 				title: "Saved.",
 				message: "Rank roles saved.",
 			});
-			setDraft({ version: result.saved, values, saved: true });
+			setDraft({
+				version: result.saved,
+				changes: draft?.changes ?? {},
+				saved: true,
+			});
 			// A refresh begun after the save, not one already in flight.
 			await queryClient.invalidateQueries({
 				queryKey: settingsQuery.queryKey,
@@ -132,7 +132,7 @@ export function RankRoles() {
 	const set = (field: string, id: string | null) =>
 		setDraft({
 			version: draft?.version ?? rankRoles.version,
-			values: { ...values, [field]: id },
+			changes: { ...draft?.changes, [field]: id },
 		});
 
 	function picker(field: string) {
