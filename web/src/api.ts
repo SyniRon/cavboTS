@@ -87,3 +87,15 @@ export async function saveImmuneRoles(json: {
 		return res.json();
 	return failed(res);
 }
+
+export async function saveRankRoles(json: {
+	version: number;
+	ranks: Record<string, string>;
+	discharged: string | null;
+	confirmed?: number | null;
+}) {
+	const res = await api["rank-roles"].$put({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}

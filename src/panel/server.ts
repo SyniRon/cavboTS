@@ -21,6 +21,12 @@ import {
 } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import {
+	rankRoleChanges,
+	ranks,
+	readRankLadder,
+	saveRankRoles,
+} from "../rankLadder.ts";
+import {
 	cookieOptions,
 	createSessions,
 	forumClient,
@@ -50,6 +56,8 @@ export type PanelDeps = {
 	db: Database;
 	// The guild's roles, or undefined while Discord has sent none.
 	roles: () => Role[] | undefined;
+	// Each member's role IDs, or undefined until the member list is complete.
+	members: () => string[][] | undefined;
 	version: string;
 	fetch?: typeof fetch;
 	now?: () => number;
@@ -77,6 +85,18 @@ const maxBody = 1 << 20;
 const webDist = join(import.meta.dirname, "../../web/dist");
 
 const SaveBody = type({ version: "number.integer >= 0", roleIds: "string[]" });
+const RankRolesBody = type({
+	version: "number.integer >= 0",
+	ranks: { "[string]": "string" },
+	discharged: "string | null",
+	// The drop count the admin confirmed. Absent until they confirm one.
+	"confirmed?": "number | null",
+});
+
+const ladderPlace = (field: string) => {
+	const i = ranks.findIndex((r) => r === field);
+	return i < 0 ? ranks.length : i;
+};
 
 const colourOf = (role: Role) =>
 	role.color ? `#${role.color.toString(16).padStart(6, "0")}` : null;
@@ -149,9 +169,11 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 	// The Settings page as the client shows it. A stored role that is no
 	// longer eligible stays until someone removes it, so it comes with why.
 	async function settingsView(roles: Role[]) {
-		const [stored, changes] = await Promise.all([
+		const [stored, changes, rank, rankChanges] = await Promise.all([
 			readImmuneRoles(db),
 			immuneRoleChanges(db),
+			readRankLadder(db),
+			rankRoleChanges(db),
 		]);
 		const byId = new Map(roles.map((r) => [r.id, r]));
 		const ids = (value: unknown) =>
@@ -166,6 +188,18 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				removed: before.filter((id) => !after.includes(id)).map(nameOf),
 			};
 		};
+		const { roles: ladder } = rank.ladder;
+		const storedIds = new Set([
+			...stored.roleIds,
+			...Object.values(ladder.ranks),
+			...(ladder.discharged ? [ladder.discharged] : []),
+		]);
+		const roleName = (id: unknown) =>
+			typeof id === "string" ? nameOf(id) : null;
+		const members = deps.members();
+		const holders: Record<string, number> = {};
+		for (const id of members?.flat() ?? [])
+			holders[id] = (holders[id] ?? 0) + 1;
 		return {
 			version: stored.version,
 			immune: stored.roleIds,
@@ -174,7 +208,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				.filter((r) => !r.managed)
 				.toSorted((a, b) => b.position - a.position)
 				.map((r) => ({ id: r.id, name: r.name, colour: colourOf(r) })),
-			unavailable: stored.roleIds.flatMap((id) => {
+			unavailable: [...storedIds].flatMap((id) => {
 				const role = byId.get(id);
 				if (role && !role.managed) return [];
 				return [
@@ -192,8 +226,48 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				at: c.at.toISOString(),
 				...diff(c.diff.immune_roles),
 			})),
+			// How many members hold each role, or null until the member list
+			// is complete.
+			holders: members ? holders : null,
+			rankRoles: {
+				version: rank.version,
+				ranks: ranks.map((r) => ({ rank: r, roleId: ladder.ranks[r] ?? null })),
+				discharged: ladder.discharged,
+				changes: rankChanges.map((c) => ({
+					id: c.id,
+					by: c.forumUsername,
+					at: c.at.toISOString(),
+					// In ladder order, the Discharged role last. Postgres keeps a
+					// jsonb object's keys in its own order.
+					fields: Object.entries(c.diff)
+						.map(([field, change]) => ({
+							field,
+							before: roleName(change.before),
+							after: roleName(change.after),
+						}))
+						.sort((a, b) => ladderPlace(a.field) - ladderPlace(b.field)),
+				})),
+			},
 		};
 	}
+
+	// The forum user a save is recorded against.
+	const editor = (session: Session) => ({
+		forumUserId: session.user.user_id,
+		forumUsername: session.user.username,
+	});
+
+	const refused = (form: string, refusal: string, session: Session) =>
+		log.info("panel_save_refused", {
+			form,
+			refusal,
+			username: session.user.username,
+			forum_user_id: session.user.user_id,
+		});
+
+	// A save may add a live role that no integration manages.
+	const eligibleOf = (roles: Role[]) =>
+		new Set(roles.filter((r) => !r.managed).map((r) => r.id));
 
 	return (
 		new Hono<PanelEnv>()
@@ -223,23 +297,15 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					const roles = deps.roles();
 					if (!roles) return c.json({}, 503);
 					const posted = c.req.valid("json");
-					const { user } = c.var.session;
-					const by = {
-						forumUserId: user.user_id,
-						forumUsername: user.username,
-					};
-					// A save may add a live role that no integration manages.
-					const eligible = new Set(
-						roles.filter((r) => !r.managed).map((r) => r.id),
+					const by = editor(c.var.session);
+					const result = await saveImmuneRoles(
+						db,
+						posted,
+						eligibleOf(roles),
+						by,
 					);
-					const result = await saveImmuneRoles(db, posted, eligible, by);
 					if ("refused" in result) {
-						log.info("panel_save_refused", {
-							form: "warnings",
-							refusal: result.refused,
-							username: by.forumUsername,
-							forum_user_id: by.forumUserId,
-						});
+						refused("warnings", result.refused, c.var.session);
 						return c.json(
 							{ refused: result.refused },
 							result.refused === "stale" ? 409 : 422,
@@ -247,6 +313,41 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					}
 					log.info("panel_immune_roles_saved", {
 						role_ids: posted.roleIds.join(","),
+						username: by.forumUsername,
+						forum_user_id: by.forumUserId,
+					});
+					return c.json({ saved: result.saved }, 200);
+				},
+			)
+			.put(
+				"/rank-roles",
+				withSession,
+				adminOnly,
+				validator("json", (value, c) => {
+					const body = RankRolesBody(value);
+					return body instanceof type.errors ? c.json({}, 400) : body;
+				}),
+				async (c) => {
+					const roles = deps.roles();
+					if (!roles) return c.json({}, 503);
+					const by = editor(c.var.session);
+					const result = await saveRankRoles(
+						db,
+						c.req.valid("json"),
+						{ eligible: eligibleOf(roles), members: deps.members() },
+						by,
+					);
+					if ("refused" in result) {
+						refused("rank-roles", result.refused, c.var.session);
+						return c.json(
+							{ refused: result.refused },
+							result.refused === "stale" ? 409 : 422,
+						);
+					}
+					if ("dropped" in result)
+						return c.json({ dropped: result.dropped }, 200);
+					log.info("panel_rank_roles_saved", {
+						version: result.saved,
 						username: by.forumUsername,
 						forum_user_id: by.forumUserId,
 					});

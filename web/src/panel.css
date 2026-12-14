@@ -76,6 +76,12 @@ a:hover {
 	background: var(--gold);
 	border-color: var(--gold-lo) var(--gold-hi) var(--gold-hi) var(--gold-lo);
 }
+/* Red for a save that stops members counting. */
+.mantine-Button-root[data-variant="filled"].danger {
+	color: #fff;
+	background: #a8363a;
+	border-color: #8e2d31 var(--danger-hi) var(--danger-hi) #8e2d31;
+}
 .mantine-Button-root:disabled {
 	opacity: 0.6;
 }
@@ -359,9 +365,125 @@ a:hover {
 	text-decoration-color: rgba(224, 122, 125, 0.5);
 }
 
+/* The rank roles: three tiers of rank, picker and holders. */
+.tiers {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	align-items: start;
+}
+.ladder,
+.flatlog {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+.ladder thead th,
+.flatlog thead th {
+	padding: 8px 14px 6px;
+	text-align: left;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-mute);
+	border-bottom: 1px solid var(--line);
+}
+.ladder tbody th {
+	width: 44px;
+	padding: 3px 0 3px 11px;
+	text-align: left;
+	font-weight: 500;
+	color: var(--text-hi);
+	border-left: 3px solid transparent;
+}
+.ladder td {
+	padding: 2px 6px;
+}
+.ladder thead th:first-child {
+	font-size: 13px;
+	color: var(--text-hi);
+}
+.tiers .ladder + .ladder {
+	border-left: 1px solid var(--line);
+}
+.ladder tr.edited {
+	background: rgba(235, 199, 41, 0.1);
+}
+.ladder tr.edited th {
+	border-left-color: var(--gold);
+}
+.num {
+	width: 56px;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-hi);
+}
+.ladder td.num {
+	width: 72px;
+	padding-right: 14px;
+}
+.tag {
+	margin-left: auto;
+}
+.ladder .off {
+	white-space: nowrap;
+}
+.split {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+	justify-content: space-between;
+}
+.dis-inline {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+}
+.dis-inline .field-label,
+.dis-inline .field-hint {
+	margin: 0;
+}
+.dis-inline .mantine-Select-root {
+	width: 220px;
+}
+.dis-inline .num {
+	width: auto;
+}
+.flatlog th[scope="row"],
+.flatlog td {
+	padding: 6px 14px;
+	text-align: left;
+	font-weight: 400;
+	color: var(--text-hi);
+}
+.flatlog tbody tr:not(.cont) > * {
+	border-top: 1px solid var(--line);
+}
+.flatlog time {
+	font-size: 13px;
+	white-space: nowrap;
+	color: var(--text-mute);
+}
+.flatlog ins {
+	color: #7fc281;
+	text-decoration: none;
+}
+.flatlog del {
+	color: #e07a7d;
+	text-decoration-color: rgba(224, 122, 125, 0.5);
+}
+.confirm {
+	border-bottom-color: var(--danger-hi);
+}
+
 @media (max-width: 767px) {
-	.two {
+	.two,
+	.tiers {
 		grid-template-columns: minmax(0, 1fr);
+	}
+	.tiers .ladder + .ladder {
+		border-left: 0;
+		border-top: 1px solid var(--line);
 	}
 	.body {
 		padding: 10px 16px 40px;

@@ -1,5 +1,6 @@
 import guildAvailable from "./guildAvailable.ts";
 import guildMembersChunk from "./guildMembersChunk.ts";
+import guildRoleDelete from "./guildRoleDelete.ts";
 import interactionCreate from "./interactionCreate.ts";
 import ready from "./ready.ts";
 import type { Event } from "./types.ts";
@@ -10,4 +11,5 @@ export const events: Event[] = [
 	interactionCreate,
 	guildAvailable,
 	guildMembersChunk,
+	guildRoleDelete,
 ];

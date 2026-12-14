@@ -36,6 +36,15 @@ const dark: MantineColorsTuple = [
 
 const sans = "Roboto, 'Segoe UI', 'Helvetica Neue', Helvetica, sans-serif";
 
+// A part's own class name, since Mantine names it after the component.
+const fieldClasses = {
+	label: "field-label",
+	description: "field-hint",
+	input: "field",
+	dropdown: "dropdown",
+	option: "option",
+};
+
 export const theme = createTheme({
 	colors: { gold, dark },
 	primaryColor: "gold",
@@ -51,15 +60,7 @@ export const theme = createTheme({
 	respectReducedMotion: true,
 	components: {
 		Button: { defaultProps: { variant: "default" } },
-		// A part's own class name, since Mantine names it after the component.
-		MultiSelect: {
-			classNames: {
-				label: "field-label",
-				description: "field-hint",
-				input: "field",
-				dropdown: "dropdown",
-				option: "option",
-			},
-		},
+		MultiSelect: { classNames: fieldClasses },
+		Select: { classNames: fieldClasses },
 	},
 });

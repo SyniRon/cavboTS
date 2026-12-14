@@ -2,7 +2,6 @@ import {
 	Accordion,
 	Button,
 	CheckIcon,
-	ColorSwatch,
 	Group,
 	MultiSelect,
 	Pill,
@@ -16,7 +15,8 @@ import {
 import { useState } from "react";
 import type { Refusal } from "../../src/immuneRoles.ts";
 import { saveImmuneRoles, settingsQuery } from "./api.ts";
-import { Block, Note, PageTitle } from "./console.tsx";
+import { Block, Dot, Note, PageTitle, reasons, zulu } from "./console.tsx";
+import { RankRoles } from "./rankRoles.tsx";
 
 // "overtaken" is a stale save from a page with no change of its own.
 const refusals: Record<Refusal | "overtaken", string> = {
@@ -27,26 +27,6 @@ const refusals: Record<Refusal | "overtaken", string> = {
 	ineligible: "One of those roles cannot be an immune role. Choose again.",
 	unchanged: "Those are already the immune roles, so nothing was saved.",
 };
-
-// Why a stored role can't be chosen again.
-const reasons = {
-	deleted: "not in the server",
-	managed: "managed by an integration",
-};
-
-const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-
-// A time as the regiment writes it, in Zulu (GLOSSARY.md).
-const zulu = (at: Date) =>
-	`${at.getUTCDate()} ${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
-
-const Dot = ({ colour }: { colour: string | null | undefined }) => (
-	<ColorSwatch
-		color={colour ?? "var(--line-hi)"}
-		size={10}
-		withShadow={false}
-	/>
-);
 
 export function Settings() {
 	const { data } = useSuspenseQuery(settingsQuery);
@@ -214,6 +194,7 @@ export function Settings() {
 					)}
 				</Block>
 			</div>
+			<RankRoles />
 		</>
 	);
 }
