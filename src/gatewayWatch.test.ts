@@ -16,11 +16,12 @@ describe("gateway watch", () => {
 	beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
 	afterEach(() => mock.timers.reset());
 
-	// Mocks log, not stdout: the test runner reads its results from stdout.
+	// The level is the contract, since an ERROR line pages. Mocks log, not
+	// stdout: the test runner reads its results from stdout.
 	function capture(t: TestContext) {
 		const lines: string[] = [];
 		for (const level of ["info", "error"] as const)
-			t.mock.method(log, level, (msg: string) => lines.push(msg));
+			t.mock.method(log, level, () => lines.push(level));
 		return lines;
 	}
 
@@ -33,18 +34,14 @@ describe("gateway watch", () => {
 		mock.timers.tick(minute / 2 - 1);
 		assert.deepEqual(lines, []);
 		mock.timers.tick(1);
-		assert.deepEqual(lines, ["gateway_offline"]);
+		assert.deepEqual(lines, ["error"]);
 		watch.offline();
 		mock.timers.tick(10 * minute);
-		assert.deepEqual(lines, ["gateway_offline"]);
+		assert.deepEqual(lines, ["error"]);
 		watch.online();
 		watch.offline();
 		mock.timers.tick(minute);
-		assert.deepEqual(lines, [
-			"gateway_offline",
-			"gateway_back_online",
-			"gateway_offline",
-		]);
+		assert.deepEqual(lines, ["error", "info", "error"]);
 	});
 
 	it("sends nothing for an outage that ends sooner", (t) => {
