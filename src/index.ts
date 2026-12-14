@@ -11,9 +11,10 @@ import { log } from "./log.ts";
 import { startPanel } from "./panel/server.ts";
 
 // Replies repeat member input and forum names, so nothing pings unless a
-// reply lets it through.
+// reply lets it through. The member list needs GuildMembers, which is
+// privileged, and a member cache with no size limit.
 const client = new Client({
-	intents: [GatewayIntentBits.Guilds],
+	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 	allowedMentions: { parse: [] },
 });
 
