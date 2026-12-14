@@ -23,15 +23,16 @@ such as clearing an approval, reach only what its preview named. Reference:
 `startRemoval` acts on the IDs its preview posted and clears only the
 approvals its preview listed, and `startAdd` matches its lines again
 and refuses with `errAddChanged` when they name other members. A purge
-confirmation lists counts rather than members, and the purge acts on
-whoever holds the role when it starts.
+acts on the holders its preview listed, never on a member who took the role
+after it. Reference: `plan` in `src/foxhole/core.ts` keeps only the IDs the
+Confirm posted.
 
-## The page a save lands on
+## What a save answers
 
-**The GET re-derives the save's result.** A save ends in a
-Post/Redirect/Get. The redirect carries IDs, and the GET shows the result
-as it holds at that load, so a reload drops whatever no longer holds.
-Reference: `Cleared` and `Skipped` in `panel/foxhole.go`.
+**A save's JSON answer carries its result.** The client shows what the save
+did from that answer, not from the next load of the page, and a reload drops
+it. Reference: `skipped` in the approvals answer and `offPage` in the note
+answer, both in `src/panel/foxhole.ts`.
 
 ## ADRs
 
