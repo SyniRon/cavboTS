@@ -199,6 +199,8 @@ export function LatestReport({
 	);
 	const cleared = changed.filter((m) => m.approvalCleared);
 	const pending = report.members.filter((m) => m.result === "pending");
+	// While it runs, the members it hasn't reached yet aren't given up on.
+	const notYet = report.outcome === "running" ? "Still to do" : "Not attempted";
 	const started = new Date(report.startedAt);
 	const ended = report.endedAt && new Date(report.endedAt);
 	const endText =
@@ -251,8 +253,8 @@ export function LatestReport({
 			</div>
 			<div className="block-row tally">
 				Changed <b>{report.counts.changed}</b>, skipped{" "}
-				<b>{report.counts.skipped}</b>, failed <b>{report.counts.failed}</b>,
-				not attempted <b>{report.counts.notAttempted}</b>.
+				<b>{report.counts.skipped}</b>, failed <b>{report.counts.failed}</b>,{" "}
+				{notYet.toLowerCase()} <b>{report.counts.notAttempted}</b>.
 			</div>
 			{failed.length > 0 && (
 				<List
@@ -269,7 +271,7 @@ export function LatestReport({
 			)}
 			{pending.length > 0 && (
 				<List
-					title="Not attempted"
+					title={notYet}
 					count={pending.length}
 					lines={byRole(pending, multi)}
 				/>
@@ -833,7 +835,11 @@ function PreviewBlock({
 	const { body, preview, retry } = pending;
 	const [picks, setPicks] = useState<ReadonlyMap<number, string>>(new Map());
 	const add = addConfirm(preview.lines ?? [], picks);
-	const n = body.kind === "add" ? add.gets : preview.counts.change;
+	// Members, not role changes, which count one member twice for both roles.
+	const n =
+		body.kind === "add"
+			? add.gets
+			: new Set(preview.changes.flatMap((c) => (c.skip ? [] : [c.id]))).size;
 	const danger = body.kind === "removal" || body.kind === "purge";
 	const noted = Object.values(preview.members).filter((m) => m.note).length;
 	const running = page.running !== null;

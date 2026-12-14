@@ -99,7 +99,7 @@ export type CommandResult =
 			failed?: { role: FoxholeRole } & Failure;
 	  };
 
-// The audit log reason's wording before " by" (plan R13).
+// The reason Discord's audit log shows for a page action's role change.
 function pageReason(spec: StartSpec, by: Editor) {
 	const what =
 		spec.kind === "re_add"

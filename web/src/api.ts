@@ -6,7 +6,8 @@ const api = hc<PanelApi>("/api");
 
 // A failed call shows its page with Try again, so nothing retries on its
 // own. The panel never refetches behind the admin's back, as its pages
-// never reloaded themselves.
+// never reloaded themselves, except foxholeQuery while it waits on a run or
+// the member list.
 export const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
