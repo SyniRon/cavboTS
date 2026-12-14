@@ -4,6 +4,7 @@ import { commands } from "../commands/index.ts";
 import { env } from "../env.ts";
 import { log } from "../log.ts";
 import { ladderDrift } from "../rankLadder.ts";
+import { wingedAviators } from "../wingedAviators/discord.ts";
 import type { Event } from "./types.ts";
 
 // The ranks and their order are in code, so a rank the regiment adds,
@@ -29,6 +30,7 @@ export default {
 	// One bulk overwrite. Discord keeps the ID of each command it already has,
 	// so permission overrides set in Server Settings survive a restart.
 	async execute(client) {
+		wingedAviators.start();
 		await client.application.commands.set(
 			commands.map((command) => command.data.toJSON()),
 			env.guildId,

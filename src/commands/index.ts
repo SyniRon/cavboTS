@@ -11,6 +11,7 @@ import ping from "./ping.ts";
 import s6ItCheck from "./s6ItCheck.ts";
 import type { Command } from "./types.ts";
 import warn from "./warn.ts";
+import wingedAviator from "./wingedAviator.ts";
 import zulu from "./zulu.ts";
 
 // Every slash command the bot has. On login the bot makes the guild's
@@ -29,5 +30,6 @@ export const commands: Command[] = [
 	ping,
 	s6ItCheck,
 	warn,
+	wingedAviator,
 	zulu,
 ];
