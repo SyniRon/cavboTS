@@ -278,7 +278,16 @@ export function foxholeApi(
 								}
 							: null,
 						latestReport: latest ? latestView(latest, live) : null,
-						log: entries.map((e) => logView(e, live)),
+						// The two reads can straddle an action's end, so the log shows
+						// the latest report as read for latestReport.
+						log: entries.map((e) =>
+							logView(
+								latest && e.type === "report" && e.report.id === latest.id
+									? { ...e, report: latest }
+									: e,
+								live,
+							),
+						),
 					},
 					200,
 				);

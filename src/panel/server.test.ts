@@ -632,6 +632,7 @@ describe("the Foxhole API", () => {
 		let reportId = 0;
 		// The action ends after the page has read the reports: its end write
 		// is under way once the slot reads empty.
+		// This relies on PGlite running queries in the order they are issued.
 		const { browser, db } = await scene(t, (db) => ({
 			liveReportId: () => undefined,
 			status: () => {

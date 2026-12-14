@@ -203,7 +203,8 @@ describe("planning a Foxhole action", () => {
 			["internal", "alpha"],
 			["internal", "zulu"],
 		]);
-		// zulu holds External again, but only their Internal was posted.
+		// zulu holds External again, but only their Internal was posted, and
+		// mike lost Internal after the preview.
 		assert.deepEqual(
 			planned({
 				kind: "purge",
@@ -213,7 +214,10 @@ describe("planning a Foxhole action", () => {
 					{ id: "c", role: "internal" },
 				],
 			}),
-			[["internal", "zulu"]],
+			[
+				["internal", "mike", "not-holding"],
+				["internal", "zulu"],
+			],
 		);
 	});
 

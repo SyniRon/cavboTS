@@ -4,7 +4,12 @@ import { foxholeRecords, foxholeReports } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
 import type { Member } from "./core.ts";
-import { createFoxholeRuntime, failures, type StartResult } from "./runtime.ts";
+import {
+	createFoxholeRuntime,
+	type FoxholeDiscord,
+	failures,
+	type StartResult,
+} from "./runtime.ts";
 import { latestReport, outcomeOf, readRecords } from "./store.ts";
 
 const by = { forumUserId: 42, forumUsername: "Example.R" };
@@ -38,7 +43,7 @@ async function scene(t: TestContext, members: Member[]) {
 		const err = errors.get(memberId);
 		if (err) throw err;
 	};
-	const discord = {
+	const discord: FoxholeDiscord = {
 		roles: { add: call("add"), remove: call("remove") },
 		members: () => new Map(members.map((m) => [m.id, m])),
 		roleIds: () => roleIds,
@@ -116,6 +121,22 @@ describe("the Foxhole runtime", () => {
 		assert.deepEqual(result, { refused: "nobody-to-change" });
 		assert.deepEqual(await sc.db.select().from(foxholeReports), []);
 		assert.equal(sc.runtime.status(), undefined);
+	});
+
+	it("needs only the roles a purge's posted changes name", async (t) => {
+		const sc = await scene(t, [member("1", ["ri"])]);
+		sc.discord.roleIds = () => ({ internal: "ri" });
+		const purge = (role: "internal" | "external") =>
+			sc.runtime.start(
+				{ kind: "purge", scope: "both", pairs: [{ id: "1", role }] },
+				by,
+			);
+		assert.deepEqual(await purge("external"), {
+			refused: "role-missing",
+			roles: ["external"],
+		});
+		await started(await purge("internal")).ended;
+		assert.deepEqual(sc.calls, ["remove 1 ri"]);
 	});
 
 	it("stops after the change in flight, naming who pressed Stop first", async (t) => {

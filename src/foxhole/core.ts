@@ -333,6 +333,11 @@ export type ActionSpec =
 	| { kind: "purge"; scope: PurgeScope; pairs?: readonly RoleChange[] }
 	| { kind: "re_add"; pairs?: readonly RoleChange[] };
 
+// With pairs posted, a purge or re-add needs only the roles they name, so a
+// Retry runs on after the scope's other role is deleted.
+const posted = (roles: FoxholeRole[], pairs?: readonly RoleChange[]) =>
+	pairs ? roles.filter((r) => pairs.some((p) => p.role === r)) : roles;
+
 export const actionRoles = (spec: ActionSpec): FoxholeRole[] => {
 	switch (spec.kind) {
 		case "add":
@@ -341,9 +346,9 @@ export const actionRoles = (spec: ActionSpec): FoxholeRole[] => {
 		case "roster_add":
 			return ["internal"];
 		case "purge":
-			return scopeRoles(spec.scope);
+			return posted(scopeRoles(spec.scope), spec.pairs);
 		case "re_add":
-			return [...foxholeRoles];
+			return posted([...foxholeRoles], spec.pairs);
 	}
 };
 
@@ -387,8 +392,9 @@ const distinct = (ids: readonly string[]) => [...new Set(ids)];
 
 // An action's role changes over one snapshot, in the order it makes them:
 // an add and a roster add in the order given, a removal by name, a purge
-// External holders then Internal, a re-add Internal approvals then External,
-// each by name. A member who left is named from their record.
+// External then Internal (the holders, or the pairs posted), a re-add
+// Internal approvals then External, each by name. A member who left is
+// named from their record.
 export function plan(
 	spec: ActionSpec,
 	members: Members,
@@ -433,15 +439,20 @@ export function plan(
 			);
 			break;
 		}
-		case "purge":
+		case "purge": {
+			const { pairs } = spec;
 			changes = scopeRoles(spec.scope).flatMap((role) =>
 				sorted(
-					[...members.values()]
-						.filter((m) => heldRoles(m, roleIds).includes(role))
-						.map((m) => change(m.id, role)),
+					(pairs
+						? distinct(pairs.filter((p) => p.role === role).map((p) => p.id))
+						: [...members.values()]
+								.filter((m) => heldRoles(m, roleIds).includes(role))
+								.map((m) => m.id)
+					).map((id) => change(id, role)),
 				),
 			);
 			break;
+		}
 		case "re_add":
 			changes = foxholeRoles.flatMap((role) =>
 				sorted(
@@ -452,7 +463,7 @@ export function plan(
 			);
 			break;
 	}
-	if ((spec.kind === "purge" || spec.kind === "re_add") && spec.pairs) {
+	if (spec.kind === "re_add" && spec.pairs) {
 		const key = (c: RoleChange) => `${c.role} ${c.id}`;
 		const posted = new Set(spec.pairs.map(key));
 		return changes.filter((c) => posted.has(key(c)));
