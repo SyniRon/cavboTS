@@ -89,7 +89,8 @@ const RankRolesBody = type({
 	version: "number.integer >= 0",
 	ranks: { "[string]": "string" },
 	discharged: "string | null",
-	confirmed: "boolean",
+	// The drop count the admin confirmed. Absent until they confirm one.
+	"confirmed?": "number | null",
 });
 
 const ladderPlace = (field: string) => {

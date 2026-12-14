@@ -248,7 +248,7 @@ describe("the panel", () => {
 		assert.equal((await b.save(0, ["10"])).status, 403);
 		const rankSave = await b.go("/api/rank-roles", {
 			method: "PUT",
-			json: { version: 0, ranks: {}, discharged: null, confirmed: true },
+			json: { version: 0, ranks: {}, discharged: null, confirmed: null },
 		});
 		assert.equal(rankSave.status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
@@ -301,14 +301,14 @@ describe("the panel", () => {
 		const clearSgt = { version: 1, ranks: {}, discharged: null };
 
 		// Nobody holds the role IDs in code, so the first save drops nobody.
-		const first = { ranks: { SGT: "10" }, discharged: "", confirmed: false };
+		const first = { ranks: { SGT: "10" }, discharged: "" };
 		assert.deepEqual((await put({ version: 0, ...first })).json(), {
 			saved: 1,
 		});
-		assert.deepEqual((await put({ ...clearSgt, confirmed: false })).json(), {
+		assert.deepEqual((await put(clearSgt)).json(), {
 			dropped: 2,
 		});
-		assert.deepEqual((await put({ ...clearSgt, confirmed: true })).json(), {
+		assert.deepEqual((await put({ ...clearSgt, confirmed: 2 })).json(), {
 			saved: 2,
 		});
 

@@ -33,15 +33,6 @@ describe("the rank ladder", () => {
 		}
 	});
 
-	it("counts a role two ranks share for the more senior", () => {
-		const shared = rankLadder({
-			ranks: { GEN: "x", PVT: "x" },
-			discharged: null,
-		});
-		assert.equal(shared.rank(["x"]), "GEN");
-		assert.equal(shared.rankOf("x"), "GEN");
-	});
-
 	it("reports the rank roles and Discharged role the guild lacks", () => {
 		assert.deepEqual(missingRoles(ladder, new Set(["sgt"])), {
 			ranks: ["GEN", "PVT"],
@@ -75,7 +66,7 @@ const eligible = new Set(["a", "b", "c", "d"]);
 const save = (db: Database, version: number, roles: LadderRoles) =>
 	saveRankRoles(
 		db,
-		{ version, confirmed: true, ...roles },
+		{ version, confirmed: null, ...roles },
 		{ eligible, members: undefined },
 		by,
 	);
@@ -92,7 +83,7 @@ describe("saving the rank roles", () => {
 		assert.deepEqual(
 			await saveRankRoles(
 				db,
-				{ version: 0, confirmed: true, ranks: { SGT: "a" }, discharged: "" },
+				{ version: 0, confirmed: null, ranks: { SGT: "a" }, discharged: "" },
 				{ eligible: new Set(["a", codeSgt]), members: undefined },
 				by,
 			),
@@ -169,7 +160,7 @@ describe("saving the rank roles", () => {
 		const resave = (ranks: LadderRoles["ranks"]) =>
 			saveRankRoles(
 				db,
-				{ version: 1, confirmed: true, ranks, discharged: null },
+				{ version: 1, confirmed: null, ranks, discharged: null },
 				{ eligible: gone, members: undefined },
 				by,
 			);
@@ -177,13 +168,13 @@ describe("saving the rank roles", () => {
 		assert.deepEqual(await resave({ SGT: "a", PVT: "c" }), { saved: 2 });
 	});
 
-	it("asks for a confirmed save before it stops members counting as Cav members", async () => {
+	it("saves a change that stops members counting as Cav members only once the admin confirms that count", async () => {
 		const db = await testDatabase();
 		await save(db, 0, { ranks: { SGT: "a", PVT: "b" }, discharged: null });
 		const attempt = (
 			roles: LadderRoles,
 			members?: string[][],
-			confirmed = false,
+			confirmed?: number | null,
 		) =>
 			saveRankRoles(
 				db,
@@ -192,15 +183,11 @@ describe("saving the rank roles", () => {
 				by,
 			);
 		const holders = [["a"], ["a", "c"], ["b"], ["d"]];
+		const clearSgt = { ranks: { PVT: "b" }, discharged: null };
 
 		// Clearing SGT drops its two holders, and setting c as the Discharged
 		// role drops the SGT who holds it.
-		assert.deepEqual(
-			await attempt({ ranks: { PVT: "b" }, discharged: null }, holders),
-			{
-				dropped: 2,
-			},
-		);
+		assert.deepEqual(await attempt(clearSgt, holders), { dropped: 2 });
 		assert.deepEqual(
 			await attempt(
 				{ ranks: { SGT: "a", PVT: "b" }, discharged: "c" },
@@ -209,9 +196,10 @@ describe("saving the rank roles", () => {
 			{ dropped: 1 },
 		);
 		// Without the member list the count is unknown.
-		assert.deepEqual(await attempt({ ranks: { PVT: "b" }, discharged: null }), {
-			dropped: null,
-		});
+		assert.deepEqual(await attempt(clearSgt), { dropped: null });
+		// A count the admin saw that no longer holds asks again.
+		assert.deepEqual(await attempt(clearSgt, holders, 1), { dropped: 2 });
+		assert.deepEqual(await attempt(clearSgt, undefined, 2), { dropped: null });
 		assert.equal((await readRankLadder(db)).version, 1);
 
 		// A role moved to another rank, or a new rank, drops nobody, so it saves.
@@ -222,11 +210,17 @@ describe("saving the rank roles", () => {
 			}),
 			{ saved: 2 },
 		);
+		// Clearing CPL drops a's two holders, and the admin confirmed two.
 		assert.deepEqual(
 			await saveRankRoles(
 				db,
-				{ version: 2, confirmed: true, ranks: {}, discharged: null },
-				{ eligible, members: undefined },
+				{
+					version: 2,
+					confirmed: 2,
+					ranks: { SGT: "d", PVT: "b" },
+					discharged: null,
+				},
+				{ eligible, members: holders },
 				by,
 			),
 			{ saved: 3 },

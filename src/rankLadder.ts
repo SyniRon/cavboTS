@@ -88,9 +88,7 @@ const defaultRoles: LadderRoles = {
 
 export type RankLadder = ReturnType<typeof rankLadder>;
 
-// The ladder never changes once built, so a reader may keep one. Each
-// lookup walks the ranks most senior first, so a role the role IDs in code
-// give two ranks counts for the more senior one. A save never stores that.
+// The ladder never changes once built, so a reader may keep one.
 export function rankLadder(roles: LadderRoles) {
 	const discharged = (roleIds: readonly string[]) =>
 		roles.discharged !== null && roleIds.includes(roles.discharged);
@@ -169,11 +167,13 @@ export function dropped(
 // must be eligible, or already stored in the same place: a deleted role
 // stays on its rank until someone changes it, and never moves to another. A
 // role counts for one rank at most, and the Discharged role is no rank's. A
-// save that may stop members counting as Cav members waits for one the
-// admin confirmed, and answers how many. A refusal writes nothing.
+// save that stops members counting as Cav members answers how many, and
+// saves only once the admin confirms that same count. A refusal writes
+// nothing.
 export async function saveRankRoles(
 	db: Database,
-	posted: { version: number; confirmed: boolean } & LadderRoles,
+	// confirmed is the drop count the admin saw and accepted.
+	posted: { version: number; confirmed?: number | null } & LadderRoles,
 	guild: { eligible: ReadonlySet<string>; members: Members | undefined },
 	by: Editor,
 ): Promise<
@@ -212,10 +212,8 @@ export async function saveRankRoles(
 			}),
 		);
 		if (Object.keys(diff).length === 0) return { refused: "unchanged" };
-		if (!posted.confirmed) {
-			const n = dropped(before.ladder, rankLadder(after), guild.members);
-			if (n !== 0) return { dropped: n };
-		}
+		const n = dropped(before.ladder, rankLadder(after), guild.members);
+		if (n !== 0 && n !== posted.confirmed) return { dropped: n };
 
 		// A save that lands between this read and the write moves the version
 		// on, so the write matches no row and this save is stale.

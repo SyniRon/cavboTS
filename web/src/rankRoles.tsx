@@ -6,14 +6,14 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import type { RankRolesRefusal } from "../../src/rankLadder.ts";
+import type { Rank, RankRolesRefusal } from "../../src/rankLadder.ts";
 import { saveRankRoles, settingsQuery } from "./api.ts";
 import { Block, Dot, Note, reasons, zulu } from "./console.tsx";
 
 // "overtaken" is a stale save from a page with no change of its own.
 const refusals: Record<RankRolesRefusal | "overtaken", string> = {
 	stale:
-		"Someone saved the rank roles after you opened this page, so your changes were not saved. Their save is at the top of the change log. Your roles are still in the pickers. Save again to keep them.",
+		"Someone saved the rank roles after you opened this page, so your changes were not saved. Their save is at the top of the change log. Your changes are still in the pickers, over their roles. Save again to keep them.",
 	overtaken:
 		"Someone saved the rank roles after you opened this page, so nothing was saved. The pickers show their roles now.",
 	ineligible: "One of those roles cannot be a rank role. Choose again.",
@@ -24,6 +24,15 @@ const refusals: Record<RankRolesRefusal | "overtaken", string> = {
 
 // Each field's role: a rank's, or "discharged" for the Discharged role.
 type Values = Record<string, string | null>;
+
+const storedOf = (r: {
+	ranks: { rank: Rank; roleId: string | null }[];
+	discharged: string | null;
+}): Values =>
+	Object.fromEntries([
+		...r.ranks.map((x) => [x.rank, x.roleId]),
+		["discharged", r.discharged],
+	]);
 
 const labelOf = (field: string) =>
 	field === "discharged" ? "Discharged" : field;
@@ -40,13 +49,17 @@ export function RankRoles() {
 	const { data } = useSuspenseQuery(settingsQuery);
 	const { rankRoles } = data;
 	const queryClient = useQueryClient();
-	const stored: Values = Object.fromEntries([
-		...rankRoles.ranks.map((r) => [r.rank, r.roleId]),
-		["discharged", rankRoles.discharged],
-	]);
+	const stored = storedOf(rankRoles);
 	// The admin's change, with the version it started from, so a save over
-	// someone else's answers stale.
-	const [draft, setDraft] = useState<{ version: number; values: Values }>();
+	// someone else's answers stale. A saved draft holds the pickers until the
+	// page has its version.
+	const [edit, setDraft] = useState<{
+		version: number;
+		values: Values;
+		saved?: true;
+	}>();
+	const draft =
+		edit?.saved && rankRoles.version >= edit.version ? undefined : edit;
 	const [refusal, setRefusal] = useState<keyof typeof refusals>();
 	const [dropped, setDropped] = useState<{ n: number | null }>();
 	const values = draft?.values ?? stored;
@@ -67,15 +80,25 @@ export function RankRoles() {
 		mutationFn: saveRankRoles,
 		throwOnError: true,
 		onSuccess: async (result) => {
-			if ("dropped" in result) return setDropped({ n: result.dropped });
+			if ("dropped" in result) {
+				setRefusal(undefined);
+				return setDropped({ n: result.dropped });
+			}
 			setDropped(undefined);
 			if ("refused" in result) {
+				// Only the fields this admin changed go over the newer save.
+				const mine = Object.fromEntries(
+					Object.entries(values).filter(([f, id]) => id !== stored[f]),
+				);
 				// Nothing was saved, so a failed refresh shows its error page.
 				const fresh = await queryClient.fetchQuery(settingsQuery);
 				if (result.refused !== "stale") return setRefusal(result.refused);
 				if (!draft) return setRefusal("overtaken");
 				setRefusal("stale");
-				setDraft({ version: fresh.rankRoles.version, values });
+				setDraft({
+					version: fresh.rankRoles.version,
+					values: { ...storedOf(fresh.rankRoles), ...mine },
+				});
 				return;
 			}
 			setRefusal(undefined);
@@ -84,16 +107,16 @@ export function RankRoles() {
 				title: "Saved.",
 				message: "Rank roles saved.",
 			});
-			// The pickers hold the saved roles until the page has them.
-			setDraft({ version: result.saved, values });
-			await queryClient.fetchQuery(settingsQuery).then(
-				() => setDraft(undefined),
-				() => {},
-			);
+			setDraft({ version: result.saved, values, saved: true });
+			// A refresh begun after the save, not one already in flight.
+			await queryClient.invalidateQueries({
+				queryKey: settingsQuery.queryKey,
+			});
 		},
 	});
 
-	const submit = (confirmed: boolean) =>
+	// confirmed is the drop count the admin accepted in the dialog.
+	const submit = (confirmed?: number | null) =>
 		save.mutate({
 			version: draft?.version ?? rankRoles.version,
 			ranks: Object.fromEntries(
@@ -168,7 +191,7 @@ export function RankRoles() {
 	};
 
 	const ranks = rankRoles.ranks.map((r) => r.rank);
-	const at = (rank: string) => ranks.indexOf(rank as (typeof ranks)[number]);
+	const at = (rank: Rank) => ranks.indexOf(rank);
 	const tiers = [
 		["Officers", ranks.slice(0, at("CW5"))],
 		["Warrant officers", ranks.slice(at("CW5"), at("CSM"))],
@@ -180,7 +203,7 @@ export function RankRoles() {
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					submit(false);
+					submit();
 				}}
 			>
 				<Block
@@ -275,7 +298,7 @@ export function RankRoles() {
 						variant="filled"
 						className="danger"
 						disabled={save.isPending}
-						onClick={() => submit(true)}
+						onClick={() => submit(dropped?.n)}
 					>
 						Save
 					</Button>
