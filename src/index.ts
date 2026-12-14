@@ -2,7 +2,8 @@
 import "./sentry.ts";
 import type { Server } from "node:http";
 import { flush } from "@sentry/node";
-import { Client, type ClientEvents, GatewayIntentBits } from "discord.js";
+import type { ClientEvents } from "discord.js";
+import { client } from "./client.ts";
 import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
 import { events } from "./events/index.ts";
@@ -11,14 +12,6 @@ import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
 import { startPanel } from "./panel/server.ts";
-
-// Replies repeat member input and forum names, so nothing pings unless a
-// reply lets it through. The member list needs GuildMembers, which is
-// privileged, and a member cache with no size limit.
-const client = new Client({
-	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
-	allowedMentions: { parse: [] },
-});
 
 function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 	const listener = (...args: ClientEvents[Name]) =>
