@@ -111,6 +111,12 @@ export function returnPath(raw: string) {
 	return fragment && /^[\w-]+$/.test(fragment) ? `${path}#${fragment}` : path;
 }
 
+// The forum user a save is recorded against.
+export const editor = (session: Session) => ({
+	forumUserId: session.user.user_id,
+	forumUsername: session.user.username,
+});
+
 // Whether the user's primary or a secondary forum group is one of these.
 export const inGroups = (user: ForumUser, groupIds: readonly number[]) =>
 	[user.user_group_id, ...user.secondary_group_ids].some((id) =>

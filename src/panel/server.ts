@@ -31,6 +31,7 @@ import {
 import {
 	cookieOptions,
 	createSessions,
+	editor,
 	type ForumUser,
 	forumClient,
 	inGroups,
@@ -40,6 +41,7 @@ import {
 	sessionCookie,
 	signinCookie,
 } from "./auth.ts";
+import { type FoxholeDeps, foxholeApi } from "./foxhole.ts";
 
 // The panel (GLOSSARY.md): the bot's web UI, served from the bot's process.
 // The bot serves the client that web/ builds, a JSON API under /api, and
@@ -61,6 +63,7 @@ export type PanelDeps = {
 	roles: () => Role[] | undefined;
 	// Each member's role IDs, or undefined until the member list is complete.
 	members: () => string[][] | undefined;
+	foxhole: FoxholeDeps;
 	version: string;
 	fetch?: typeof fetch;
 	now?: () => number;
@@ -82,7 +85,7 @@ export type Cause =
 	| "forum"
 	| "fault";
 
-type PanelEnv = { Variables: { session: Session } };
+export type PanelEnv = { Variables: { session: Session } };
 
 const maxBody = 1 << 20;
 const webDist = join(import.meta.dirname, "../../web/dist");
@@ -295,12 +298,6 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 		};
 	}
 
-	// The forum user a save is recorded against.
-	const editor = (session: Session) => ({
-		forumUserId: session.user.user_id,
-		forumUsername: session.user.username,
-	});
-
 	const refused = (form: string, refusal: string, session: Session) =>
 		log.info("panel_save_refused", {
 			form,
@@ -426,8 +423,10 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					return c.json({ saved: result.saved }, 200);
 				},
 			)
-			// The Foxhole page's payload, a stub until the page lands.
-			.get("/foxhole", withSession, foxholeOrAdmin, (c) => c.json({}, 200))
+			.route(
+				"/foxhole",
+				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),
+			)
 	);
 }
 

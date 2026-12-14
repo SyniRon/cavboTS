@@ -1,0 +1,489 @@
+import { type ArkErrors, type } from "arktype";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { validator } from "hono/validator";
+import type { searchRosterByPosition } from "../cavApi.ts";
+import type { Database } from "../db/index.ts";
+import {
+	type ActionSpec,
+	actionName,
+	actionRoles,
+	approvedRoles,
+	estimate,
+	type FoxholeRole,
+	findUnit,
+	foxholeRoles,
+	type HolderRow,
+	heldRoles,
+	holderList,
+	holderRow,
+	matchLines,
+	misses,
+	type PastedLine,
+	plan,
+	type ReportMember,
+	type RoleIds,
+	type RosterRow,
+	rosterRows,
+	units,
+} from "../foxhole/core.ts";
+import type { readMembers } from "../foxhole/discord.ts";
+import type { FoxholeRuntime } from "../foxhole/runtime.ts";
+import {
+	approve,
+	clearApprovals,
+	type LogEntry,
+	latestReport,
+	outcomeOf,
+	type Report,
+	readRecords,
+	recentLog,
+	saveNote,
+} from "../foxhole/store.ts";
+import { log } from "../log.ts";
+import { readRankLadder } from "../rankLadder.ts";
+import { editor } from "./auth.ts";
+import type { PanelEnv } from "./server.ts";
+
+// The Foxhole page's API (GLOSSARY.md "Foxhole roles"), mounted at
+// /api/foxhole. A preview plans an action over the member list, and its
+// Confirm posts the member IDs the preview showed.
+
+export type FoxholeDeps = {
+	runtime: FoxholeRuntime;
+	members: typeof readMembers;
+	roleIds: () => RoleIds;
+	roster: typeof searchRosterByPosition;
+};
+
+const Role = type("'internal' | 'external'");
+const Scope = type("'internal' | 'external' | 'both'");
+const Unit = type.enumerated(...units.map((u) => u.name));
+const Ids = type("string[]");
+const retry = { "retryOf?": "number.integer > 0" } as const;
+
+const PreviewBody = type({ kind: "'add'", role: Role, text: "string" })
+	.or({ kind: "'removal'", role: Role, memberIds: Ids })
+	// With memberIds, a Retry's misses and no roster fetch.
+	.or({ kind: "'roster_add'", unit: Unit, "memberIds?": Ids })
+	.or({ kind: "'purge'", scope: Scope, "memberIds?": Ids })
+	.or({ kind: "'re_add'", "memberIds?": Ids });
+export type PreviewBody = typeof PreviewBody.infer;
+
+const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
+	.or({
+		kind: "'removal'",
+		role: Role,
+		memberIds: Ids,
+		"clearApprovals?": Ids,
+		...retry,
+	})
+	.or({ kind: "'roster_add'", unit: Unit, memberIds: Ids, ...retry })
+	.or({ kind: "'purge'", scope: Scope, memberIds: Ids, ...retry })
+	.or({ kind: "'re_add'", memberIds: Ids, ...retry });
+
+const NoteBody = type({ before: "string", note: "string" });
+const ApprovalsBody = type({ op: "'approve' | 'clear'", memberIds: Ids });
+const StopBody = type({ reportId: "number.integer" });
+
+const json = <T>(check: (value: unknown) => T | ArkErrors) =>
+	validator("json", (value, c) => {
+		const body = check(value);
+		return body instanceof type.errors ? c.json({}, 400) : body;
+	});
+
+const count = <T>(items: readonly T[], keep: (item: T) => boolean) =>
+	items.filter(keep).length;
+
+function tally(members: readonly ReportMember[]) {
+	const of = (result: ReportMember["result"]) =>
+		count(members, (m) => m.result === result);
+	return {
+		changed: of("changed"),
+		skipped: of("skipped"),
+		failed: of("failed"),
+		notAttempted: of("pending"),
+	};
+}
+
+// The preview a Retry opens: the report's misses, in the action that
+// missed them. None while it runs, with nothing missed, or for a unit no
+// longer in the registry.
+function retryOf(report: Report): PreviewBody | null {
+	const ids = [...new Set(misses(report.members).map((m) => m.id))];
+	const [role] = report.roles;
+	if (!ids.length || !role) return null;
+	switch (report.kind) {
+		case "add":
+			// A line holding an ID matches that member alone.
+			return { kind: "add", role, text: ids.join("\n") };
+		case "removal":
+			return { kind: "removal", role, memberIds: ids };
+		case "roster_add": {
+			const unit = report.unit ? findUnit(report.unit) : undefined;
+			return unit
+				? { kind: "roster_add", unit: unit.name, memberIds: ids }
+				: null;
+		}
+		case "purge":
+			return {
+				kind: "purge",
+				scope: report.roles.length > 1 ? "both" : role,
+				memberIds: ids,
+			};
+		case "re_add":
+			return { kind: "re_add", memberIds: ids };
+	}
+}
+
+const reportSummary = (report: Report, live: number | undefined) => ({
+	id: report.id,
+	name: actionName(report.kind, report.roles, report.unit),
+	by: report.forumUsername,
+	outcome: outcomeOf(report, live),
+	counts: tally(report.members),
+});
+
+function latestView(report: Report, live: number | undefined) {
+	const summary = reportSummary(report, live);
+	return {
+		...summary,
+		kind: report.kind,
+		roles: report.roles,
+		unit: report.unit,
+		retryOf: report.retryOf,
+		startedAt: report.startedAt.toISOString(),
+		endedAt: report.endedAt?.toISOString() ?? null,
+		stoppedBy: report.stoppedBy,
+		members: report.members,
+		retry: summary.outcome === "running" ? null : retryOf(report),
+	};
+}
+
+const logView = (entry: LogEntry, live: number | undefined) =>
+	entry.type === "save"
+		? {
+				type: "save" as const,
+				id: entry.save.id,
+				at: entry.at.toISOString(),
+				by: entry.save.forumUsername,
+				action: entry.save.action,
+				members: entry.save.members,
+				note: entry.save.note,
+			}
+		: {
+				type: "report" as const,
+				at: entry.at.toISOString(),
+				...reportSummary(entry.report, live),
+			};
+
+// What a re-add would do with each role's approvals, and the approved
+// Foxholers a re-add's Confirm posts.
+function reAddOf(holders: readonly HolderRow[]) {
+	const line = (role: FoxholeRole) => {
+		const approved = holders.filter((h) => h.approved.includes(role));
+		const left = count(approved, (h) => h.flags.includes("not-in-server"));
+		const holding = count(approved, (h) => h.holds.includes(role));
+		return { holding, notHolding: approved.length - holding - left, left };
+	};
+	return {
+		internal: line("internal"),
+		external: line("external"),
+		memberIds: holders.filter((h) => h.approved.length).map((h) => h.id),
+	};
+}
+
+export function foxholeApi(
+	db: Database,
+	deps: FoxholeDeps,
+	...gate: MiddlewareHandler<PanelEnv>[]
+) {
+	const logRefusal = (c: Context<PanelEnv>, refusal: string) =>
+		log.info("panel_save_refused", {
+			form: "foxhole",
+			path: c.req.path,
+			refusal,
+			username: c.var.session.user.username,
+			forum_user_id: c.var.session.user.user_id,
+		});
+	const refuse = <R extends string, S extends ContentfulStatusCode>(
+		c: Context<PanelEnv>,
+		refused: R,
+		status: S,
+	) => {
+		logRefusal(c, refused);
+		return c.json({ refused }, status);
+	};
+	const roleMissing = (c: Context<PanelEnv>, roles: FoxholeRole[]) => {
+		logRefusal(c, "role-missing");
+		return c.json({ refused: "role-missing" as const, roles }, 422);
+	};
+
+	return (
+		new Hono<PanelEnv>()
+			.use(...gate)
+			// The page. A partial member list answers 503 with its progress,
+			// and the client asks again.
+			.get("/", async (c) => {
+				const list = deps.members();
+				if (list.status !== "complete")
+					return c.json(
+						{ refused: "member-list" as const, memberList: list },
+						503,
+					);
+				const roleIds = deps.roleIds();
+				const [records, { ladder }, latest, entries] = await Promise.all([
+					readRecords(db),
+					readRankLadder(db),
+					latestReport(db),
+					recentLog(db),
+				]);
+				const live = deps.runtime.liveReportId();
+				const running = deps.runtime.status();
+				const { holders, noRole } = holderList(
+					list.members,
+					records,
+					roleIds,
+					ladder,
+				);
+				return c.json(
+					{
+						holders,
+						noRole,
+						counts: {
+							all: holders.length,
+							internal: count(holders, (h) => h.holds.includes("internal")),
+							external: count(holders, (h) => h.holds.includes("external")),
+							approved: count(holders, (h) => h.approved.length > 0),
+							flagged: count(holders, (h) => h.flags.length > 0),
+							noRole: noRole.length,
+						},
+						reAdd: reAddOf(holders),
+						missingRoles: foxholeRoles.filter((r) => !roleIds[r]),
+						running: running
+							? {
+									...running,
+									left: estimate(running.total - running.done).text,
+								}
+							: null,
+						latestReport: latest ? latestView(latest, live) : null,
+						log: entries.map((e) => logView(e, live)),
+					},
+					200,
+				);
+			})
+			.put("/notes/:memberId", json(NoteBody), async (c) => {
+				const list = deps.members();
+				if (list.status !== "complete") return refuse(c, "member-list", 503);
+				const memberId = c.req.param("memberId");
+				const member = list.members.get(memberId);
+				const roleIds = deps.roleIds();
+				const result = await saveNote(
+					db,
+					{ memberId, ...c.req.valid("json") },
+					member,
+					roleIds,
+					editor(c.var.session),
+				);
+				if ("refused" in result)
+					return result.refused === "stale"
+						? refuse(c, result.refused, 409)
+						: refuse(c, result.refused, 422);
+				log.info("panel_foxhole_note_saved", {
+					member_id: memberId,
+					username: c.var.session.user.username,
+					forum_user_id: c.var.session.user.user_id,
+				});
+				// An emptied record of a member holding no role leaves both lists.
+				const offPage =
+					!result.saved && !(member && heldRoles(member, roleIds).length);
+				return c.json({ saved: result.saved?.note ?? "", offPage }, 200);
+			})
+			.post("/approvals", json(ApprovalsBody), async (c) => {
+				const { op, memberIds } = c.req.valid("json");
+				const by = editor(c.var.session);
+				if (op === "clear") {
+					const result = await clearApprovals(db, memberIds, by);
+					if ("refused" in result) return refuse(c, "nobody-to-change", 409);
+					log.info("panel_foxhole_approvals_cleared", {
+						members: result.cleared,
+						username: by.forumUsername,
+						forum_user_id: by.forumUserId,
+					});
+					return c.json({ cleared: result.cleared }, 200);
+				}
+				// Approving reads who holds which role, so it needs every member.
+				const list = deps.members();
+				if (list.status !== "complete") return refuse(c, "member-list", 503);
+				const result = await approve(
+					db,
+					memberIds,
+					list.members,
+					deps.roleIds(),
+					by,
+				);
+				if ("refused" in result) return refuse(c, "nobody-to-change", 409);
+				log.info("panel_foxhole_approved", {
+					members: memberIds.length - result.skipped.length,
+					skipped: result.skipped.length,
+					username: by.forumUsername,
+					forum_user_id: by.forumUserId,
+				});
+				return c.json({ skipped: result.skipped }, 200);
+			})
+			// What an action would change. Its Confirm posts the IDs of
+			// `changes`, or for an add the lines' members and the picks.
+			.post("/preview", json(PreviewBody), async (c) => {
+				const body = c.req.valid("json");
+				const list = deps.members();
+				if (list.status !== "complete") return refuse(c, "member-list", 503);
+				const { members } = list;
+				const roleIds = deps.roleIds();
+				const records = await readRecords(db);
+
+				let spec: ActionSpec;
+				let lines: PastedLine[] | null = null;
+				let roster: RosterRow[] | null = null;
+				switch (body.kind) {
+					case "add": {
+						const read = matchLines(body.text, members, roleIds, body.role);
+						if ("refused" in read) return refuse(c, read.refused, 422);
+						lines = read.lines;
+						const ids = lines.flatMap((l) =>
+							"memberId" in l ? [l.memberId] : [],
+						);
+						spec = { kind: "add", role: body.role, memberIds: ids };
+						break;
+					}
+					case "removal": {
+						// Only the approvals of members losing the role are cleared.
+						const clear = body.memberIds.filter((id) => {
+							const m = members.get(id);
+							return (
+								m &&
+								heldRoles(m, roleIds).includes(body.role) &&
+								approvedRoles(records.get(id)).includes(body.role)
+							);
+						});
+						spec = { ...body, clearApprovals: clear };
+						break;
+					}
+					case "roster_add": {
+						if (body.memberIds) {
+							spec = {
+								kind: "roster_add",
+								unit: body.unit,
+								memberIds: body.memberIds,
+							};
+							break;
+						}
+						const unit = findUnit(body.unit);
+						const fetched = unit ? await deps.roster(unit.query) : "not_found";
+						if (typeof fetched === "string") {
+							// cavApi has logged the failure itself.
+							log.warn("foxhole_roster_failed", {
+								unit: body.unit,
+								reason: fetched,
+							});
+							return refuse(c, "roster-failed", 502);
+						}
+						const troopers = Object.values(fetched.profiles).map((p) => ({
+							username: p.user.username,
+							discordId: p.discordId,
+						}));
+						if (!troopers.length) {
+							log.error("foxhole_roster_failed", {
+								unit: body.unit,
+								reason: "empty",
+							});
+							return refuse(c, "roster-failed", 502);
+						}
+						roster = rosterRows(troopers, members, roleIds);
+						spec = {
+							kind: "roster_add",
+							unit: body.unit,
+							memberIds: roster.flatMap((r) => r.memberId ?? []),
+						};
+						break;
+					}
+					default:
+						spec = body;
+				}
+
+				const roles = actionRoles(spec);
+				const absent = roles.filter((r) => !roleIds[r]);
+				if (absent.length) return roleMissing(c, absent);
+
+				const changes = plan(spec, members, records, roleIds);
+				const changing = count(changes, (ch) => !ch.skip);
+				const { ladder } = await readRankLadder(db);
+				const adding =
+					spec.kind === "add"
+						? spec.role
+						: spec.kind === "roster_add"
+							? "internal"
+							: undefined;
+				const named = new Set([
+					...changes.map((ch) => ch.id),
+					...(lines ?? []).flatMap((l) =>
+						l.result === "pick"
+							? l.choices.map((ch) => ch.memberId)
+							: "memberId" in l
+								? [l.memberId]
+								: [],
+					),
+				]);
+				const rows: Record<string, HolderRow> = {};
+				for (const id of named) {
+					const m = members.get(id);
+					if (m)
+						rows[id] = holderRow(m, records.get(id), roleIds, ladder, adding);
+				}
+				return c.json(
+					{
+						kind: spec.kind,
+						roles,
+						unit: spec.kind === "roster_add" ? spec.unit : null,
+						changes,
+						counts: { change: changing, skip: changes.length - changing },
+						estimate: estimate(changing),
+						members: rows,
+						lines,
+						roster,
+					},
+					200,
+				);
+			})
+			// The Confirm. The action changes only the posted IDs its re-plan
+			// holds, and runs on after this answers.
+			.post("/actions", json(ActionBody), async (c) => {
+				const result = await deps.runtime.start(
+					c.req.valid("json"),
+					editor(c.var.session),
+				);
+				if ("started" in result)
+					return c.json({ started: result.started }, 200);
+				switch (result.refused) {
+					case "running":
+					case "nobody-to-change":
+						return refuse(c, result.refused, 409);
+					case "member-list":
+						return refuse(c, result.refused, 503);
+					case "role-missing":
+						return roleMissing(c, result.roles);
+				}
+			})
+			// A Stop from a page whose report isn't the running action's is stale.
+			.post("/stop", json(StopBody), (c) => {
+				const { reportId } = c.req.valid("json");
+				if (!deps.runtime.stop(reportId, c.var.session.user.username))
+					return refuse(c, "stale", 409);
+				log.info("panel_foxhole_stop_pressed", {
+					report_id: reportId,
+					username: c.var.session.user.username,
+					forum_user_id: c.var.session.user.user_id,
+				});
+				return c.json({ stopping: reportId }, 200);
+			})
+	);
+}

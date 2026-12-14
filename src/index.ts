@@ -3,11 +3,13 @@ import "./sentry.ts";
 import type { Server } from "node:http";
 import { flush } from "@sentry/node";
 import type { ClientEvents } from "discord.js";
+import { searchRosterByPosition } from "./cavApi.ts";
 import { client } from "./client.ts";
 import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
 import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
+import { foxhole, readMembers, roleIds } from "./foxhole/discord.ts";
 import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
@@ -68,6 +70,12 @@ if (env.panel)
 		db,
 		roles,
 		members,
+		foxhole: {
+			runtime: foxhole,
+			members: readMembers,
+			roleIds,
+			roster: searchRosterByPosition,
+		},
 		version: env.version,
 	});
 await client.login(env.discordToken);

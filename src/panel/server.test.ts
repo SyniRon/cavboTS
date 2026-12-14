@@ -9,11 +9,14 @@ import { describe, it, type TestContext } from "node:test";
 import { changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
-import { readFoxholeGroup } from "../foxhole/store.ts";
+import type { Member } from "../foxhole/core.ts";
+import { createFoxholeRuntime } from "../foxhole/runtime.ts";
+import { readFoxholeGroup, readRecords } from "../foxhole/store.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
 import type { ForumUser } from "./auth.ts";
+import type { FoxholeDeps } from "./foxhole.ts";
 import { panelHandler, type Role } from "./server.ts";
 
 const config: PanelConfig = {
@@ -107,18 +110,84 @@ function webBuild() {
 	return dir;
 }
 
+const foxholeMember = (id: string, roleIds: string[]): Member => ({
+	id,
+	username: `user${id}`,
+	globalName: null,
+	nick: `Name ${id}`,
+	roleIds,
+});
+
+// Discord as the Foxhole API sees it: the members, the Foxhole roles as
+// ri and re, and role calls that are recorded and wait while held.
+function fakeFoxhole() {
+	let held: Promise<void> | undefined;
+	const f = {
+		list: [
+			foxholeMember("1", ["ri"]),
+			foxholeMember("2", ["ri", "re"]),
+			foxholeMember("3", []),
+		],
+		complete: true,
+		calls: [] as string[],
+		hold() {
+			let release = () => {};
+			held = new Promise((resolve) => {
+				release = resolve;
+			});
+			return () => {
+				held = undefined;
+				release();
+			};
+		},
+	};
+	const members: FoxholeDeps["members"] = () =>
+		f.complete
+			? {
+					status: "complete",
+					connected: true,
+					members: new Map(f.list.map((m) => [m.id, m])),
+				}
+			: {
+					status: "arriving",
+					connected: true,
+					partsReceived: 1,
+					partsExpected: 3,
+				};
+	const call = (op: string) => async (memberId: string, roleId: string) => {
+		f.calls.push(`${op} ${memberId} ${roleId}`);
+		await held;
+	};
+	const discord = {
+		roles: { add: call("add"), remove: call("remove") },
+		members: () => {
+			const list = members();
+			return list.status === "complete" ? list.members : undefined;
+		},
+		roleIds: () => ({ internal: "ri", external: "re" }),
+	};
+	return { f, discord, members };
+}
+
 async function scene(t: TestContext) {
 	for (const level of ["info", "warn", "error"] as const)
 		t.mock.method(log, level, () => {});
 	const db = await testDatabase();
 	const forum = fakeForum();
 	const clock = { now: 0 };
+	const foxhole = fakeFoxhole();
 	const server = createServer(
 		panelHandler({
 			config,
 			db,
 			roles: () => roles,
 			members: () => [["10"], ["10", "11"], ["11"]],
+			foxhole: {
+				runtime: createFoxholeRuntime(db, foxhole.discord),
+				members: foxhole.members,
+				roleIds: foxhole.discord.roleIds,
+				roster: async () => "failed",
+			},
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
@@ -184,7 +253,7 @@ async function scene(t: TestContext) {
 		};
 		return { go, save, signIn };
 	};
-	return { db, forum, clock, browser, origin };
+	return { db, forum, clock, browser, origin, fx: foxhole.f };
 }
 
 describe("the panel", () => {
@@ -398,5 +467,157 @@ describe("the panel", () => {
 		const refused = await b.go("/api/settings");
 		assert.deepEqual(refused.json(), { cause: "expired" });
 		assert.deepEqual((await b.go("/api/settings")).json(), {});
+	});
+});
+
+describe("the Foxhole API", () => {
+	type Browser = ReturnType<Awaited<ReturnType<typeof scene>>["browser"]>;
+	const post = (b: Browser, path: string, json: unknown) =>
+		b.go(`/api/foxhole/${path}`, { json });
+
+	// The page once no action is running.
+	async function settled(b: Browser) {
+		for (let i = 0; i < 200; i++) {
+			const page = (await b.go("/api/foxhole")).json();
+			if (page.running === null) return page;
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		assert.fail("the action never ended");
+	}
+
+	it("refuses a write from someone who is neither a Foxhole manager nor a panel admin", async (t) => {
+		const { browser, db, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(member);
+		const approval = await post(b, "approvals", {
+			op: "approve",
+			memberIds: ["1"],
+		});
+		assert.equal(approval.status, 403);
+		const action = await post(b, "actions", {
+			kind: "purge",
+			scope: "internal",
+			memberIds: ["1"],
+		});
+		assert.equal(action.status, 403);
+		assert.deepEqual(fx.calls, []);
+		assert.equal((await readRecords(db)).size, 0);
+	});
+
+	it("saves a note over the note the page loaded, and says when clearing it takes the member off the page", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const put = (before: string, note: string) =>
+			b.go("/api/foxhole/notes/1", { method: "PUT", json: { before, note } });
+
+		assert.deepEqual((await put("", "Artillery")).json(), {
+			saved: "Artillery",
+			offPage: false,
+		});
+		const stale = await put("", "Logi");
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+
+		fx.list[0] = foxholeMember("1", []);
+		assert.deepEqual((await put("Artillery", "")).json(), {
+			saved: "",
+			offPage: true,
+		});
+	});
+
+	it("approves the selected holders and answers with those it skipped", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const approve = (memberIds: string[]) =>
+			post(b, "approvals", { op: "approve", memberIds });
+
+		assert.deepEqual((await approve(["1", "3"])).json(), { skipped: ["3"] });
+		const again = await approve(["1"]);
+		assert.equal(again.status, 409);
+		assert.deepEqual(again.json(), { refused: "nobody-to-change" });
+		const { holders } = (await b.go("/api/foxhole")).json();
+		assert.deepEqual(
+			holders.map((h: { id: string; approved: string[] }) => [
+				h.id,
+				h.approved,
+			]),
+			[
+				["1", ["internal"]],
+				["2", []],
+			],
+		);
+	});
+
+	it("changes only the posted members its re-plan still holds", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		// 2 holds Internal but wasn't posted, and 3 holds nothing.
+		const confirm = await post(b, "actions", {
+			kind: "purge",
+			scope: "internal",
+			memberIds: ["1", "3"],
+		});
+		assert.equal(confirm.status, 200);
+		const { latestReport } = await settled(b);
+		assert.equal(latestReport.id, confirm.json().started);
+		assert.equal(latestReport.outcome, "done");
+		assert.deepEqual(fx.calls, ["remove 1 ri"]);
+	});
+
+	it("refuses a Confirm that changes nobody or comes while an action runs, and a Stop from a stale page", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const nobody = await post(b, "actions", {
+			kind: "removal",
+			role: "internal",
+			memberIds: ["3"],
+		});
+		assert.equal(nobody.status, 409);
+		assert.deepEqual(nobody.json(), { refused: "nobody-to-change" });
+
+		const release = fx.hold();
+		const first = await post(b, "actions", {
+			kind: "purge",
+			scope: "both",
+			memberIds: ["1", "2"],
+		});
+		const reportId = first.json().started;
+		const second = await post(b, "actions", {
+			kind: "add",
+			role: "external",
+			memberIds: ["1"],
+		});
+		assert.equal(second.status, 409);
+		assert.deepEqual(second.json(), { refused: "running" });
+
+		const stale = await post(b, "stop", { reportId: reportId - 1 });
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+		assert.equal((await post(b, "stop", { reportId })).status, 200);
+		release();
+		const { latestReport } = await settled(b);
+		assert.equal(latestReport.outcome, "stopped");
+		assert.equal(latestReport.stoppedBy, admin.username);
+		assert.equal(fx.calls.length, 1);
+	});
+
+	it("answers 503 while the member list is partial", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		fx.complete = false;
+		const page = await b.go("/api/foxhole");
+		assert.equal(page.status, 503);
+		assert.equal(page.json().memberList.status, "arriving");
+		const preview = await post(b, "preview", {
+			kind: "purge",
+			scope: "internal",
+		});
+		assert.equal(preview.status, 503);
+		assert.deepEqual(preview.json(), { refused: "member-list" });
 	});
 });
