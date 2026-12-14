@@ -313,8 +313,12 @@ export function rosterRows(
 
 export type ActionKind = "add" | "removal" | "roster_add" | "purge" | "re_add";
 
-// What a preview plans and a Confirm posts. A Confirm's memberIds are the
-// IDs its preview showed, and the action changes only those.
+// One member's change of one role, as a purge's or re-add's Confirm posts it.
+export type RoleChange = { id: string; role: FoxholeRole };
+
+// What a preview plans and a Confirm posts. A Confirm's memberIds, or for a
+// purge and a re-add its pairs, are what its preview showed, and the action
+// changes only those.
 export type ActionSpec =
 	| { kind: "add"; role: FoxholeRole; memberIds: readonly string[] }
 	| { kind: "roster_add"; unit: Unit["name"]; memberIds: readonly string[] }
@@ -326,8 +330,8 @@ export type ActionSpec =
 			// role a successful removal clears.
 			clearApprovals?: readonly string[];
 	  }
-	| { kind: "purge"; scope: PurgeScope; memberIds?: readonly string[] }
-	| { kind: "re_add"; memberIds?: readonly string[] };
+	| { kind: "purge"; scope: PurgeScope; pairs?: readonly RoleChange[] }
+	| { kind: "re_add"; pairs?: readonly RoleChange[] };
 
 export const actionRoles = (spec: ActionSpec): FoxholeRole[] => {
 	switch (spec.kind) {
@@ -448,9 +452,10 @@ export function plan(
 			);
 			break;
 	}
-	if ((spec.kind === "purge" || spec.kind === "re_add") && spec.memberIds) {
-		const posted = new Set(spec.memberIds);
-		return changes.filter((c) => posted.has(c.id));
+	if ((spec.kind === "purge" || spec.kind === "re_add") && spec.pairs) {
+		const key = (c: RoleChange) => `${c.role} ${c.id}`;
+		const posted = new Set(spec.pairs.map(key));
+		return changes.filter((c) => posted.has(key(c)));
 	}
 	return changes;
 }

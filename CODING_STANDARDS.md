@@ -23,7 +23,8 @@ such as clearing an approval, reach only what its preview named. So a
 Confirm posts the member IDs its preview listed, never the text the preview
 matched, and a purge never reaches a member who took the role after its
 preview. Reference: `plan` in `src/foxhole/core.ts` keeps only the IDs the
-Confirm posted, and a removal clears only the approvals it posted.
+Confirm posted, or for a purge and a re-add the member and role pairs, and a
+removal clears only the approvals it posted.
 
 ## What a save answers
 

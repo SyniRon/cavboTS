@@ -6,12 +6,21 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import type { Database } from "../db/index.ts";
 import { changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
 import type { Member } from "../foxhole/core.ts";
-import { createFoxholeRuntime } from "../foxhole/runtime.ts";
-import { readFoxholeGroup, readRecords } from "../foxhole/store.ts";
+import {
+	createFoxholeRuntime,
+	type FoxholeRuntime,
+} from "../foxhole/runtime.ts";
+import {
+	endReport,
+	readFoxholeGroup,
+	readRecords,
+	startReport,
+} from "../foxhole/store.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
@@ -169,7 +178,11 @@ function fakeFoxhole() {
 	return { f, discord, members };
 }
 
-async function scene(t: TestContext) {
+// `runtime` stands in for parts of the Foxhole runtime.
+async function scene(
+	t: TestContext,
+	runtime?: (db: Database) => Partial<FoxholeRuntime>,
+) {
 	for (const level of ["info", "warn", "error"] as const)
 		t.mock.method(log, level, () => {});
 	const db = await testDatabase();
@@ -183,7 +196,10 @@ async function scene(t: TestContext) {
 			roles: () => roles,
 			members: () => [["10"], ["10", "11"], ["11"]],
 			foxhole: {
-				runtime: createFoxholeRuntime(db, foxhole.discord),
+				runtime: {
+					...createFoxholeRuntime(db, foxhole.discord),
+					...runtime?.(db),
+				},
 				members: foxhole.members,
 				roleIds: foxhole.discord.roleIds,
 				roster: async () => "failed",
@@ -497,7 +513,7 @@ describe("the Foxhole API", () => {
 		const action = await post(b, "actions", {
 			kind: "purge",
 			scope: "internal",
-			memberIds: ["1"],
+			pairs: [{ id: "1", role: "internal" }],
 		});
 		assert.equal(action.status, 403);
 		assert.deepEqual(fx.calls, []);
@@ -558,7 +574,10 @@ describe("the Foxhole API", () => {
 		const confirm = await post(b, "actions", {
 			kind: "purge",
 			scope: "internal",
-			memberIds: ["1", "3"],
+			pairs: [
+				{ id: "1", role: "internal" },
+				{ id: "3", role: "internal" },
+			],
 		});
 		assert.equal(confirm.status, 200);
 		const { latestReport } = await settled(b);
@@ -583,7 +602,11 @@ describe("the Foxhole API", () => {
 		const first = await post(b, "actions", {
 			kind: "purge",
 			scope: "both",
-			memberIds: ["1", "2"],
+			pairs: [
+				{ id: "2", role: "external" },
+				{ id: "1", role: "internal" },
+				{ id: "2", role: "internal" },
+			],
 		});
 		const reportId = first.json().started;
 		const second = await post(b, "actions", {
@@ -603,6 +626,36 @@ describe("the Foxhole API", () => {
 		assert.equal(latestReport.outcome, "stopped");
 		assert.equal(latestReport.stoppedBy, admin.username);
 		assert.equal(fx.calls.length, 1);
+	});
+
+	it("shows an action that ends while the page loads as ended, not cut off", async (t) => {
+		let reportId = 0;
+		// The action ends after the page has read the reports: its end write
+		// is under way once the slot reads empty.
+		const { browser, db } = await scene(t, (db) => ({
+			liveReportId: () => undefined,
+			status: () => {
+				void endReport(db, reportId, { outcome: "done" });
+				return undefined;
+			},
+		}));
+		const b = browser();
+		await b.signIn(admin);
+		reportId = await startReport(
+			db,
+			{
+				kind: "purge",
+				roles: ["internal"],
+				members: [
+					{ id: "1", displayName: "a", username: "a", role: "internal" },
+				],
+			},
+			{ forumUserId: 1, forumUsername: admin.username },
+		);
+		const page = (await b.go("/api/foxhole")).json();
+		assert.equal(page.running, null);
+		assert.equal(page.latestReport.outcome, "done");
+		assert.equal(page.log[0].outcome, "done");
 	});
 
 	it("answers 503 while the member list is partial", async (t) => {

@@ -44,6 +44,8 @@ export type Running = {
 	startedBy: string;
 	done: number;
 	total: number;
+	// The members not yet reached that it will change, skips left out.
+	toChange: number;
 	// Set once a page action's report is written. A command has none.
 	reportId?: number;
 	stopPressedBy?: string;
@@ -196,6 +198,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 				counts[outcome.result]++;
 				await settleMember(db, reportId, index, outcome);
 				slot.done++;
+				if (!planned.skip) slot.toChange--;
 			}
 			const stoppedBy = slot.stopPressedBy;
 			await endReport(
@@ -243,6 +246,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 				startedBy: by.forumUsername,
 				done: 0,
 				total: 0,
+				toChange: 0,
 			};
 			current = slot;
 			try {
@@ -262,7 +266,11 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 					},
 					by,
 				);
-				const live = Object.assign(slot, { reportId, total: changes.length });
+				const live = Object.assign(slot, {
+					reportId,
+					total: changes.length,
+					toChange: changes.filter((c) => !c.skip).length,
+				});
 				log.info("foxhole_action_started", {
 					report_id: reportId,
 					action: slot.name,
@@ -314,6 +322,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 				startedBy: one.by.username,
 				done: 0,
 				total: one.roles.length,
+				toChange: one.roles.length,
 			};
 			current = slot;
 			const changed: FoxholeRole[] = [];
@@ -336,6 +345,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 					}
 					changed.push(role);
 					slot.done++;
+					slot.toChange--;
 				}
 				return { changed };
 			} finally {

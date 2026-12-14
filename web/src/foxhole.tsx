@@ -185,7 +185,7 @@ function logDetail(row: LogRow): ReactNode {
 			notAttempted && `not attempted ${notAttempted}`,
 			row.outcome === "stopped" && "stopped",
 			row.outcome === "running" && "running",
-			row.outcome === "restart" && "stopped by a restart",
+			row.outcome === "restart" && "cut off before it ended",
 		].filter(Boolean);
 		return parts.join(", ") || "nobody changed";
 	}

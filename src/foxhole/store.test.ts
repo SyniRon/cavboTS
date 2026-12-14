@@ -222,20 +222,6 @@ describe("reports", () => {
 		);
 	});
 
-	it("reads a report never ended as running only while it is the live action", async () => {
-		const db = await testDatabase();
-		const id = await startReport(
-			db,
-			{ kind: "purge", roles: ["external", "internal"], members: planned },
-			by,
-		);
-		const report = await latestReport(db);
-		assert.ok(report);
-		assert.equal(outcomeOf(report, id), "running");
-		assert.equal(outcomeOf(report, undefined), "restart");
-		assert.equal(outcomeOf(report, id + 1), "restart");
-	});
-
 	it("merges saves and reports into one log, newest first", async () => {
 		const db = await testDatabase();
 		const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));

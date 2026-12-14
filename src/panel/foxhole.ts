@@ -47,7 +47,8 @@ import type { PanelEnv } from "./server.ts";
 
 // The Foxhole page's API (GLOSSARY.md "Foxhole roles"), mounted at
 // /api/foxhole. A preview plans an action over the member list, and its
-// Confirm posts the member IDs the preview showed.
+// Confirm posts the member IDs, or a purge's and a re-add's role changes,
+// the preview showed.
 
 export type FoxholeDeps = {
 	runtime: FoxholeRuntime;
@@ -60,14 +61,15 @@ const Role = type("'internal' | 'external'");
 const Scope = type("'internal' | 'external' | 'both'");
 const Unit = type.enumerated(...units.map((u) => u.name));
 const Ids = type("string[]");
+const Pairs = type({ id: "string", role: Role }).array();
 const retry = { "retryOf?": "number.integer > 0" } as const;
 
 const PreviewBody = type({ kind: "'add'", role: Role, text: "string" })
 	.or({ kind: "'removal'", role: Role, memberIds: Ids })
 	// With memberIds, a Retry's misses and no roster fetch.
 	.or({ kind: "'roster_add'", unit: Unit, "memberIds?": Ids })
-	.or({ kind: "'purge'", scope: Scope, "memberIds?": Ids })
-	.or({ kind: "'re_add'", "memberIds?": Ids });
+	.or({ kind: "'purge'", scope: Scope, "pairs?": Pairs })
+	.or({ kind: "'re_add'", "pairs?": Pairs });
 export type PreviewBody = typeof PreviewBody.infer;
 
 const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
@@ -79,8 +81,8 @@ const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
 		...retry,
 	})
 	.or({ kind: "'roster_add'", unit: Unit, memberIds: Ids, ...retry })
-	.or({ kind: "'purge'", scope: Scope, memberIds: Ids, ...retry })
-	.or({ kind: "'re_add'", memberIds: Ids, ...retry });
+	.or({ kind: "'purge'", scope: Scope, pairs: Pairs, ...retry })
+	.or({ kind: "'re_add'", pairs: Pairs, ...retry });
 
 const NoteBody = type({ before: "string", note: "string" });
 const ApprovalsBody = type({ op: "'approve' | 'clear'", memberIds: Ids });
@@ -110,7 +112,9 @@ function tally(members: readonly ReportMember[]) {
 // missed them. None while it runs, with nothing missed, or for a unit no
 // longer in the registry.
 function retryOf(report: Report): PreviewBody | null {
-	const ids = [...new Set(misses(report.members).map((m) => m.id))];
+	const missed = misses(report.members);
+	const ids = [...new Set(missed.map((m) => m.id))];
+	const pairs = missed.map(({ id, role }) => ({ id, role }));
 	const [role] = report.roles;
 	if (!ids.length || !role) return null;
 	switch (report.kind) {
@@ -129,10 +133,10 @@ function retryOf(report: Report): PreviewBody | null {
 			return {
 				kind: "purge",
 				scope: report.roles.length > 1 ? "both" : role,
-				memberIds: ids,
+				pairs,
 			};
 		case "re_add":
-			return { kind: "re_add", memberIds: ids };
+			return { kind: "re_add", pairs };
 	}
 }
 
@@ -177,8 +181,8 @@ const logView = (entry: LogEntry, live: number | undefined) =>
 				...reportSummary(entry.report, live),
 			};
 
-// What a re-add would do with each role's approvals, and the approved
-// Foxholers a re-add's Confirm posts.
+// What a re-add would do with each role's approvals, and the approvals a
+// re-add's Confirm posts.
 function reAddOf(holders: readonly HolderRow[]) {
 	const line = (role: FoxholeRole) => {
 		const approved = holders.filter((h) => h.approved.includes(role));
@@ -189,7 +193,9 @@ function reAddOf(holders: readonly HolderRow[]) {
 	return {
 		internal: line("internal"),
 		external: line("external"),
-		memberIds: holders.filter((h) => h.approved.length).map((h) => h.id),
+		pairs: holders.flatMap((h) =>
+			h.approved.map((role) => ({ id: h.id, role })),
+		),
 	};
 }
 
@@ -232,14 +238,19 @@ export function foxholeApi(
 						503,
 					);
 				const roleIds = deps.roleIds();
-				const [records, { ladder }, latest, entries] = await Promise.all([
+				const reports = () => Promise.all([latestReport(db), recentLog(db)]);
+				const [records, { ladder }, read] = await Promise.all([
 					readRecords(db),
 					readRankLadder(db),
-					latestReport(db),
-					recentLog(db),
+					reports(),
 				]);
+				let [latest, entries] = read;
 				const live = deps.runtime.liveReportId();
 				const running = deps.runtime.status();
+				// An action that ended after the read above wrote its end before it
+				// freed the slot, so a second read shows it ended.
+				if (latest && latest.endedAt === null && latest.id !== live)
+					[latest, entries] = await reports();
 				const { holders, noRole } = holderList(
 					list.members,
 					records,
@@ -263,7 +274,7 @@ export function foxholeApi(
 						running: running
 							? {
 									...running,
-									left: estimate(running.total - running.done).text,
+									left: estimate(running.toChange).text,
 								}
 							: null,
 						latestReport: latest ? latestView(latest, live) : null,
@@ -332,7 +343,8 @@ export function foxholeApi(
 				return c.json({ skipped: result.skipped }, 200);
 			})
 			// What an action would change. Its Confirm posts the IDs of
-			// `changes`, or for an add the lines' members and the picks.
+			// `changes` (a purge's and a re-add's with their roles), or for an
+			// add the lines' members and the picks.
 			.post("/preview", json(PreviewBody), async (c) => {
 				const body = c.req.valid("json");
 				const list = deps.members();
@@ -454,8 +466,8 @@ export function foxholeApi(
 					200,
 				);
 			})
-			// The Confirm. The action changes only the posted IDs its re-plan
-			// holds, and runs on after this answers.
+			// The Confirm. The action changes only what was posted that its
+			// re-plan holds, and runs on after this answers.
 			.post("/actions", json(ActionBody), async (c) => {
 				const result = await deps.runtime.start(
 					c.req.valid("json"),

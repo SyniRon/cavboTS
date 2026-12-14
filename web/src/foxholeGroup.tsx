@@ -6,7 +6,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { saveFoxholeGroup, settingsQuery } from "./api.ts";
+import { saveFoxholeGroup, sessionQuery, settingsQuery } from "./api.ts";
 import { Block, Note, zulu } from "./console.tsx";
 
 const defaultGroupId = 323;
@@ -72,6 +72,8 @@ export function FoxholeGroup() {
 			// The field holds the saved group at the saved version until the
 			// page has them.
 			setDraft({ version: result.saved, text: String(groupId) });
+			// The rail shows the Foxhole page to the new group's members.
+			void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
 			await queryClient.fetchQuery(settingsQuery).then(
 				() => setDraft(undefined),
 				() => {},

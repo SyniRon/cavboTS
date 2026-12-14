@@ -373,6 +373,15 @@ export async function readFoxholeGroup(db: Reader) {
 	return row ?? { groupId: defaultFoxholeGroupId, version: 0 };
 }
 
+// The newest saves of the Foxhole group, newest first.
+export const foxholeGroupChanges = (db: Reader, limit = 10) =>
+	db
+		.select()
+		.from(changeLog)
+		.where(eq(changeLog.action, "foxhole_group"))
+		.orderBy(desc(changeLog.id))
+		.limit(limit);
+
 // Saves the Foxhole group from a form that loaded it at `version`, with the
 // change log entry in the same transaction. A refusal writes nothing.
 export async function saveFoxholeGroup(

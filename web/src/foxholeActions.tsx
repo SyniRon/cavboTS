@@ -109,7 +109,7 @@ type Actions = ReturnType<typeof useActions>;
 const outcomeLabel = (r: Pick<Report, "outcome" | "stoppedBy">) =>
 	r.outcome === "stopped"
 		? `Stopped by ${r.stoppedBy}`
-		: { done: "Done", running: "Running", restart: "Stopped by a restart" }[
+		: { done: "Done", running: "Running", restart: "Cut off before it ended" }[
 				r.outcome
 			];
 
@@ -213,7 +213,9 @@ export function LatestReport({
 		? 0
 		: retry.kind === "add"
 			? retry.text.split("\n").length
-			: (retry.memberIds?.length ?? 0);
+			: retry.kind === "purge" || retry.kind === "re_add"
+				? new Set(retry.pairs?.map((p) => p.id)).size
+				: (retry.memberIds?.length ?? 0);
 
 	return (
 		<Block
@@ -457,7 +459,7 @@ function ActionBlocks({
 							onClick={() =>
 								actions.start.mutate({
 									kind: "re_add",
-									memberIds: reAdd.memberIds,
+									pairs: reAdd.pairs,
 								})
 							}
 						>
@@ -750,7 +752,8 @@ function ChangesPreview({ preview }: { preview: Preview }) {
 	);
 }
 
-// What the Confirm posts: the members the preview showed.
+// What the Confirm posts: the members the preview showed, with their roles
+// for a purge and a re-add, which change two.
 function confirmBody(
 	body: PreviewBody,
 	changes: readonly Change[],
@@ -758,6 +761,7 @@ function confirmBody(
 	retryOf: number | undefined,
 ): ActionBody {
 	const memberIds = changes.map((c) => c.id);
+	const pairs = changes.map(({ id, role }) => ({ id, role }));
 	switch (body.kind) {
 		case "add":
 			return { kind: "add", role: body.role, memberIds: addIds, retryOf };
@@ -772,9 +776,9 @@ function confirmBody(
 		case "roster_add":
 			return { kind: "roster_add", unit: body.unit, memberIds, retryOf };
 		case "purge":
-			return { kind: "purge", scope: body.scope, memberIds, retryOf };
+			return { kind: "purge", scope: body.scope, pairs, retryOf };
 		case "re_add":
-			return { kind: "re_add", memberIds, retryOf };
+			return { kind: "re_add", pairs, retryOf };
 	}
 }
 

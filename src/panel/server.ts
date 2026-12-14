@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type } from "arktype";
-import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -13,9 +12,13 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
-import { type Change, changeLog } from "../db/schema.ts";
+import type { Change } from "../db/schema.ts";
 import type { PanelConfig } from "../env.ts";
-import { readFoxholeGroup, saveFoxholeGroup } from "../foxhole/store.ts";
+import {
+	foxholeGroupChanges,
+	readFoxholeGroup,
+	saveFoxholeGroup,
+} from "../foxhole/store.ts";
 import {
 	immuneRoleChanges,
 	readImmuneRoles,
@@ -204,12 +207,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				readRankLadder(db),
 				rankRoleChanges(db),
 				readFoxholeGroup(db),
-				db
-					.select()
-					.from(changeLog)
-					.where(eq(changeLog.action, "foxhole_group"))
-					.orderBy(desc(changeLog.id))
-					.limit(10),
+				foxholeGroupChanges(db),
 			]);
 		const byId = new Map(roles.map((r) => [r.id, r]));
 		const ids = (value: unknown) =>

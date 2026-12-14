@@ -196,15 +196,23 @@ describe("planning a Foxhole action", () => {
 			),
 		);
 
-	it("purges External holders before Internal, each by name, and only the members its preview showed", () => {
+	it("purges External holders before Internal, each by name, and only the role changes its preview showed", () => {
 		assert.deepEqual(planned({ kind: "purge", scope: "both" }), [
 			["external", "mike"],
 			["external", "zulu"],
 			["internal", "alpha"],
 			["internal", "zulu"],
 		]);
+		// zulu holds External again, but only their Internal was posted.
 		assert.deepEqual(
-			planned({ kind: "purge", scope: "internal", memberIds: ["a", "c"] }),
+			planned({
+				kind: "purge",
+				scope: "both",
+				pairs: [
+					{ id: "a", role: "internal" },
+					{ id: "c", role: "internal" },
+				],
+			}),
 			[["internal", "zulu"]],
 		);
 	});
