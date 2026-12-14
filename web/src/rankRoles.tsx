@@ -25,6 +25,13 @@ const refusals: Record<RankRolesRefusal | "overtaken", string> = {
 // Each field's role: a rank's, or "discharged" for the Discharged role.
 type Values = Record<string, string | null>;
 
+// The changes that still differ from what is stored. A change back to the
+// stored role is no change, so a newer save of that field shows through.
+const unsaved = (changes: Values, stored: Values) =>
+	Object.fromEntries(
+		Object.entries(changes).filter(([f, id]) => id !== stored[f]),
+	);
+
 const storedOf = (r: {
 	ranks: { rank: Rank; roleId: string | null }[];
 	discharged: string | null;
@@ -91,10 +98,17 @@ export function RankRoles() {
 				await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
 				const fresh = await queryClient.fetchQuery(settingsQuery);
 				if (result.refused !== "stale") return setRefusal(result.refused);
-				if (!draft) return setRefusal("overtaken");
 				// Only the fields this admin changed go over the newer save.
+				const changes = unsaved(
+					draft?.changes ?? {},
+					storedOf(fresh.rankRoles),
+				);
+				if (Object.keys(changes).length === 0) {
+					setDraft(undefined);
+					return setRefusal("overtaken");
+				}
 				setRefusal("stale");
-				setDraft({ version: fresh.rankRoles.version, changes: draft.changes });
+				setDraft({ version: fresh.rankRoles.version, changes });
 				return;
 			}
 			setRefusal(undefined);
@@ -129,11 +143,14 @@ export function RankRoles() {
 			confirmed,
 		});
 
-	const set = (field: string, id: string | null) =>
-		setDraft({
-			version: draft?.version ?? rankRoles.version,
-			changes: { ...draft?.changes, [field]: id },
-		});
+	const set = (field: string, id: string | null) => {
+		const changes = unsaved({ ...draft?.changes, [field]: id }, stored);
+		setDraft(
+			Object.keys(changes).length
+				? { version: draft?.version ?? rankRoles.version, changes }
+				: undefined,
+		);
+	};
 
 	function picker(field: string) {
 		const id = values[field] ?? null;
