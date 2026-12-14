@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import {
+	DiscordAPIError,
 	type Interaction,
 	type InteractionReplyOptions,
 	MessageFlags,
+	RESTJSONErrorCodes,
 } from "discord.js";
 import { dispatch, errorReply } from "./dispatch.ts";
 import type { Command } from "./types.ts";
@@ -33,11 +35,13 @@ const invoked = (lines: Map<string, string>[]) =>
 function fakeInteraction(
 	state: { replied?: boolean; deferred?: boolean },
 	onSend: () => void,
+	refuse?: { via: Sent["via"]; err: unknown },
 ) {
 	const sent: Sent[] = [];
 	const send =
 		(via: Sent["via"]) => async (options: string | InteractionReplyOptions) => {
 			onSend();
+			if (refuse?.via === via) throw refuse.err;
 			sent.push(
 				typeof options === "string"
 					? { via, content: options, flags: undefined }
@@ -135,4 +139,35 @@ describe("dispatch", () => {
 			assert.ok(invokedBeforeReply);
 		});
 	}
+
+	it("answers with a private follow-up when the deferred placeholder was deleted", async (t) => {
+		captureLog(t);
+		const unknownMessage = new DiscordAPIError(
+			{ code: RESTJSONErrorCodes.UnknownMessage, message: "Unknown Message" },
+			RESTJSONErrorCodes.UnknownMessage,
+			404,
+			"PATCH",
+			"/webhooks/1/token/messages/@original",
+			{},
+		);
+		const { interaction, sent } = fakeInteraction(
+			{ deferred: true },
+			() => {},
+			{
+				via: "editReply",
+				err: unknownMessage,
+			},
+		);
+
+		await dispatch(
+			interaction,
+			registryOf(async () => {
+				throw new Error("boom");
+			}),
+		);
+
+		assert.deepEqual(sent, [
+			{ via: "followUp", content: errorReply, flags: MessageFlags.Ephemeral },
+		]);
+	});
 });

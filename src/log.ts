@@ -1,7 +1,9 @@
 import { inspect } from "node:util";
+import { captureException, captureMessage, withScope } from "@sentry/node";
 
 // logfmt lines on stdout. The host's log collector parses them, so the
-// command_invoked line is a contract (docs/command-telemetry.md).
+// command_invoked line is a contract (docs/command-telemetry.md). An ERROR
+// line also goes to Sentry (src/sentry.ts), so an expected failure is a WARN.
 
 const levels = ["debug", "info", "warn", "error"] as const;
 type Level = (typeof levels)[number];
@@ -49,9 +51,32 @@ function write(level: Level, msg: string, fields: Fields = {}) {
 	process.stdout.write(`${line}\n`);
 }
 
+// A no-op until sentry.ts has initialized Sentry. One issue per msg and stack;
+// command is a tag, so failures filter by command. An err that is no Error
+// has no stack, so it goes with the other fields.
+function report(msg: string, fields: Fields = {}) {
+	const { err, ...rest } = fields;
+	withScope((scope) => {
+		scope.setTag("msg", msg);
+		if (typeof fields.command === "string")
+			scope.setTag("command", fields.command);
+		scope.setFingerprint(["{{ default }}", msg]);
+		if (err instanceof Error) {
+			scope.setExtras(rest);
+			captureException(err);
+		} else {
+			scope.setExtras(fields);
+			captureMessage(msg, "error");
+		}
+	});
+}
+
 export const log = {
 	debug: (msg: string, fields?: Fields) => write("debug", msg, fields),
 	info: (msg: string, fields?: Fields) => write("info", msg, fields),
 	warn: (msg: string, fields?: Fields) => write("warn", msg, fields),
-	error: (msg: string, fields?: Fields) => write("error", msg, fields),
+	error: (msg: string, fields?: Fields) => {
+		write("error", msg, fields);
+		report(msg, fields);
+	},
 };

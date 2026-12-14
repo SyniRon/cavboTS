@@ -35,6 +35,7 @@ Node 26 runs the bot's `.ts` files directly (type stripping), with no build step
 ## Conventions worth knowing
 
 - Log with `log` from `src/log.ts`, not `console`. It writes logfmt to stdout. The `command_invoked` line is a contract with the metrics host (ADR 0011, `docs/command-telemetry.md`).
+- An ERROR line also goes to Sentry (`src/sentry.ts`), so log an expected failure at WARN.
 - A command reply that reports an error is fixed text plus any member input it names. It never carries an error's message.
 - A migration only adds. A drop or a rename goes in a later release, since a rollback runs the previous release against the newer schema. Never edit a migration that is on `develop`.
 - Prefer ephemeral replies (`MessageFlags.Ephemeral`) for admin and management commands.

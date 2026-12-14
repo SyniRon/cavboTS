@@ -184,7 +184,7 @@ jobs:
   # Records the deployed tag in Sentry as the release cavbot2@<tag>, with the
   # commits since the previous release and a deploy to production. With the
   # commits attached, a "Fixes CAVBOT2-N" line in a commit resolves that
-  # Sentry issue once its release deploys. utils.InitSentry sends the same
+  # Sentry issue once its release deploys. src/sentry.ts sends the same
   # name, and the two must match byte for byte. The prefix exists only in
   # Sentry, which keeps one release namespace for every project in the org.
   #
