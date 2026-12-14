@@ -1,7 +1,9 @@
 import {
 	type ChatInputCommandInteraction,
+	DiscordAPIError,
 	type Interaction,
 	MessageFlags,
+	RESTJSONErrorCodes,
 } from "discord.js";
 import { log } from "../log.ts";
 import type { Command } from "./types.ts";
@@ -48,21 +50,27 @@ export async function dispatch(
 }
 
 async function replyError(interaction: ChatInputCommandInteraction) {
+	const privately = {
+		content: errorReply,
+		flags: MessageFlags.Ephemeral,
+	} as const;
 	try {
-		// A deferred reply's first message fills its placeholder and keeps the
-		// visibility the defer chose, whatever flags it carries.
-		if (interaction.deferred && !interaction.replied)
-			await interaction.editReply(errorReply);
-		else if (interaction.replied) {
-			await interaction.followUp({
-				content: errorReply,
-				flags: MessageFlags.Ephemeral,
+		if (!interaction.deferred && !interaction.replied)
+			await interaction.reply(privately);
+		else if (interaction.replied) await interaction.followUp(privately);
+		else {
+			// A deferred reply's first message fills its placeholder and keeps the
+			// visibility the defer chose, whatever flags it carries.
+			await interaction.editReply(errorReply).catch((err: unknown) => {
+				// Someone deleted the placeholder while the command ran.
+				if (
+					err instanceof DiscordAPIError &&
+					err.code === RESTJSONErrorCodes.UnknownMessage
+				)
+					return interaction.followUp(privately);
+				throw err;
 			});
-		} else
-			await interaction.reply({
-				content: errorReply,
-				flags: MessageFlags.Ephemeral,
-			});
+		}
 	} catch (err) {
 		log.error("error_reply_failed", { command: interaction.commandName, err });
 	}

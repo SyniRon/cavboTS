@@ -18,6 +18,7 @@
 	},
 	"dependencies": {
 		"@hono/node-server": "^2.1.11",
+		"@sentry/node": "^11.27.0",
 		"arktype": "3.0.6",
 		"discord.js": "^14.28.1",
 		"drizzle-orm": "1.0.0-rc.6",

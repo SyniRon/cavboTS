@@ -1,4 +1,7 @@
+// First, so a failed start in the imports below reaches Sentry.
+import "./sentry.ts";
 import type { Server } from "node:http";
+import { flush } from "@sentry/node";
 import { Client, type ClientEvents, GatewayIntentBits } from "discord.js";
 import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
@@ -48,6 +51,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 		panel?.close();
 		await client.destroy();
 		await db.$client.end();
+		await flush(2000);
 		process.exit(0);
 	});
 }
