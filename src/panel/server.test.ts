@@ -659,6 +659,47 @@ describe("the Foxhole API", () => {
 		assert.equal(page.log[0].outcome, "done");
 	});
 
+	it("shows an action that starts while the page reads a cut-off report as running", async (t) => {
+		let started: number | undefined;
+		const members = [
+			{ id: "1", displayName: "a", username: "a", role: "internal" as const },
+		];
+		const by = { forumUserId: 1, forumUsername: admin.username };
+		// A cut-off report makes the page read the reports twice, and a new
+		// action starts in between. This relies on PGlite running queries in
+		// the order they are issued.
+		const { browser, db } = await scene(t, (db) => ({
+			liveReportId: () => started,
+			status: () => {
+				if (started === undefined) {
+					void startReport(
+						db,
+						{ kind: "purge", roles: ["internal"], members },
+						by,
+					).then((id) => {
+						started = id;
+					});
+					return undefined;
+				}
+				return {
+					name: "Purge Internal",
+					startedBy: admin.username,
+					done: 0,
+					total: 1,
+					toChange: 1,
+					reportId: started,
+				};
+			},
+		}));
+		const b = browser();
+		await b.signIn(admin);
+		await startReport(db, { kind: "purge", roles: ["internal"], members }, by);
+		const page = (await b.go("/api/foxhole")).json();
+		assert.equal(page.latestReport.id, started);
+		assert.equal(page.latestReport.outcome, "running");
+		assert.equal(page.running?.reportId, started);
+	});
+
 	it("answers 503 while the member list is partial", async (t) => {
 		const { browser, fx } = await scene(t);
 		const b = browser();

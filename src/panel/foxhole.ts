@@ -245,12 +245,16 @@ export function foxholeApi(
 					reports(),
 				]);
 				let [latest, entries] = read;
-				const live = deps.runtime.liveReportId();
-				const running = deps.runtime.status();
+				let live = deps.runtime.liveReportId();
+				let running = deps.runtime.status();
 				// An action that ended after the read above wrote its end before it
-				// freed the slot, so a second read shows it ended.
-				if (latest && latest.endedAt === null && latest.id !== live)
+				// freed the slot, so a second read shows it ended. One that started
+				// during that read is live in the runtime read after it.
+				if (latest && latest.endedAt === null && latest.id !== live) {
 					[latest, entries] = await reports();
+					live = deps.runtime.liveReportId();
+					running = deps.runtime.status();
+				}
 				const { holders, noRole } = holderList(
 					list.members,
 					records,
