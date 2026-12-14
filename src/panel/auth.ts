@@ -45,6 +45,7 @@ export type Session = {
 	// From this request's group check.
 	user: ForumUser;
 	admin: boolean;
+	foxholeManager: boolean;
 };
 
 type Pending = {
@@ -110,9 +111,10 @@ export function returnPath(raw: string) {
 	return fragment && /^[\w-]+$/.test(fragment) ? `${path}#${fragment}` : path;
 }
 
-export const isAdmin = (user: ForumUser, adminGroupIds: readonly number[]) =>
+// Whether the user's primary or a secondary forum group is one of these.
+export const inGroups = (user: ForumUser, groupIds: readonly number[]) =>
 	[user.user_group_id, ...user.secondary_group_ids].some((id) =>
-		adminGroupIds.includes(id),
+		groupIds.includes(id),
 	);
 
 export type GroupCheck =

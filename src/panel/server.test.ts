@@ -9,6 +9,7 @@ import { describe, it, type TestContext } from "node:test";
 import { changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
+import { readFoxholeGroup } from "../foxhole/store.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
@@ -211,7 +212,11 @@ describe("the panel", () => {
 		});
 		assert.equal(chunked, 303);
 		const session = await b.go("/api/session");
-		assert.deepEqual(session.json(), { username: admin.username, admin: true });
+		assert.deepEqual(session.json(), {
+			username: admin.username,
+			admin: true,
+			foxholeManager: false,
+		});
 		const ids = (await b.go("/api/settings"))
 			.json()
 			.choices.map((r: { id: string }) => r.id);
@@ -243,6 +248,7 @@ describe("the panel", () => {
 		assert.deepEqual((await b.go("/api/session")).json(), {
 			username: member.username,
 			admin: false,
+			foxholeManager: false,
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
@@ -251,8 +257,47 @@ describe("the panel", () => {
 			json: { version: 0, ranks: {}, discharged: null, confirmed: null },
 		});
 		assert.equal(rankSave.status, 403);
+		const groupSave = await b.go("/api/foxhole-group", {
+			method: "PUT",
+			json: { version: 0, groupId: 5 },
+		});
+		assert.equal(groupSave.status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
 		assert.equal((await readRankLadder(db)).version, 0);
+		assert.equal((await readFoxholeGroup(db)).version, 0);
+	});
+
+	it("opens the Foxhole page to the Foxhole group's members from the request after a save names it", async (t) => {
+		const { browser } = await scene(t);
+		const a = browser();
+		const m = browser();
+		await a.signIn(admin);
+		await m.signIn(member);
+		const saveGroup = (version: number, groupId: number) =>
+			a.go("/api/foxhole-group", { method: "PUT", json: { version, groupId } });
+		assert.equal((await a.go("/api/foxhole")).status, 200);
+		assert.equal((await m.go("/api/foxhole")).status, 403);
+
+		assert.deepEqual((await saveGroup(0, 5)).json(), { saved: 1 });
+		assert.equal((await m.go("/api/session")).json().foxholeManager, true);
+		assert.equal((await m.go("/api/foxhole")).status, 200);
+		assert.equal((await m.go("/api/settings")).status, 403);
+
+		const stale = await saveGroup(0, 7);
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+		const unchanged = await saveGroup(1, 5);
+		assert.equal(unchanged.status, 422);
+		assert.deepEqual(unchanged.json(), { refused: "unchanged" });
+		const { foxholeGroup } = (await a.go("/api/settings")).json();
+		assert.equal(foxholeGroup.groupId, 5);
+		assert.deepEqual(
+			foxholeGroup.changes.map((c: { before: number; after: number }) => [
+				c.before,
+				c.after,
+			]),
+			[[323, 5]],
+		);
 	});
 
 	it("refuses a save another site sent", async (t) => {

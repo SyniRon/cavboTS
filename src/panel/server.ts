@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type } from "arktype";
+import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -12,8 +13,9 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
-import type { Change } from "../db/schema.ts";
+import { type Change, changeLog } from "../db/schema.ts";
 import type { PanelConfig } from "../env.ts";
+import { readFoxholeGroup, saveFoxholeGroup } from "../foxhole/store.ts";
 import {
 	immuneRoleChanges,
 	readImmuneRoles,
@@ -29,8 +31,9 @@ import {
 import {
 	cookieOptions,
 	createSessions,
+	type ForumUser,
 	forumClient,
-	isAdmin,
+	inGroups,
 	newSignin,
 	returnPath,
 	type Session,
@@ -92,6 +95,11 @@ const RankRolesBody = type({
 	// The drop count the admin confirmed. Absent until they confirm one.
 	"confirmed?": "number | null",
 });
+// Postgres's integer tops out at 2^31 - 1.
+const FoxholeGroupBody = type({
+	version: "number.integer >= 0",
+	groupId: "0 < number.integer <= 2147483647",
+});
 
 const ladderPlace = (field: string) => {
 	const i = ranks.findIndex((r) => r === field);
@@ -110,6 +118,17 @@ const signinUrl = (cause?: Cause, next = "") => {
 
 type Sessions = ReturnType<typeof createSessions>;
 type Forum = ReturnType<typeof forumClient>;
+
+// What the user's forum groups open: every page for a panel admin, the
+// Foxhole page for a Foxhole manager. The Foxhole group is read each time,
+// so a save applies from the next request.
+async function accessOf(deps: PanelDeps, user: ForumUser) {
+	const { groupId } = await readFoxholeGroup(deps.db);
+	return {
+		admin: inGroups(user, deps.config.adminGroupIds),
+		foxholeManager: inGroups(user, [groupId]),
+	};
+}
 
 // The JSON API the client calls, mounted at /api.
 function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
@@ -146,35 +165,49 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			deleteCookie(c, sessionCookie, cookieOptions);
 			return c.json({ cause: check.outcome satisfies Cause }, 401);
 		}
-		found.user = check.user;
-		found.admin = isAdmin(check.user, config.adminGroupIds);
+		Object.assign(found, {
+			user: check.user,
+			...(await accessOf(deps, check.user)),
+		});
 		c.set("session", found);
 		await next();
 	});
 
-	// Calls for panel admins alone. Anyone else gets a 403, and the call does
-	// nothing.
-	const adminOnly = createMiddleware<PanelEnv>(async (c, next) => {
-		const { session } = c.var;
-		if (session.admin) return next();
-		if (c.req.method !== "GET")
-			log.info("panel_save_refused", {
-				path: c.req.path,
-				username: session.user.username,
-				forum_user_id: session.user.user_id,
-			});
-		return c.json({}, 403);
-	});
+	// Calls for the sessions `allowed` admits. Anyone else gets a 403, and
+	// the call does nothing.
+	const only = (allowed: (session: Session) => boolean) =>
+		createMiddleware<PanelEnv>(async (c, next) => {
+			const { session } = c.var;
+			if (allowed(session)) return next();
+			if (c.req.method !== "GET")
+				log.info("panel_save_refused", {
+					path: c.req.path,
+					username: session.user.username,
+					forum_user_id: session.user.user_id,
+				});
+			return c.json({}, 403);
+		});
+	const adminOnly = only((s) => s.admin);
+	// A panel admin can do everything a Foxhole manager can.
+	const foxholeOrAdmin = only((s) => s.admin || s.foxholeManager);
 
 	// The Settings page as the client shows it. A stored role that is no
 	// longer eligible stays until someone removes it, so it comes with why.
 	async function settingsView(roles: Role[]) {
-		const [stored, changes, rank, rankChanges] = await Promise.all([
-			readImmuneRoles(db),
-			immuneRoleChanges(db),
-			readRankLadder(db),
-			rankRoleChanges(db),
-		]);
+		const [stored, changes, rank, rankChanges, foxhole, foxholeChanges] =
+			await Promise.all([
+				readImmuneRoles(db),
+				immuneRoleChanges(db),
+				readRankLadder(db),
+				rankRoleChanges(db),
+				readFoxholeGroup(db),
+				db
+					.select()
+					.from(changeLog)
+					.where(eq(changeLog.action, "foxhole_group"))
+					.orderBy(desc(changeLog.id))
+					.limit(10),
+			]);
 		const byId = new Map(roles.map((r) => [r.id, r]));
 		const ids = (value: unknown) =>
 			Array.isArray(value) ? value.map(String) : [];
@@ -196,6 +229,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 		]);
 		const roleName = (id: unknown) =>
 			typeof id === "string" ? nameOf(id) : null;
+		const groupOf = (id: unknown) => (typeof id === "number" ? id : null);
 		const members = deps.members();
 		const holders: Record<string, number> = {};
 		for (const id of members?.flat() ?? [])
@@ -248,6 +282,16 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 						.sort((a, b) => ladderPlace(a.field) - ladderPlace(b.field)),
 				})),
 			},
+			foxholeGroup: {
+				...foxhole,
+				changes: foxholeChanges.map((c) => ({
+					id: c.id,
+					by: c.forumUsername,
+					at: c.at.toISOString(),
+					before: groupOf(c.diff.foxhole_group?.before),
+					after: groupOf(c.diff.foxhole_group?.after),
+				})),
+			},
 		};
 	}
 
@@ -278,6 +322,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				c.json({
 					username: c.var.session.user.username,
 					admin: c.var.session.admin,
+					foxholeManager: c.var.session.foxholeManager,
 				}),
 			)
 			.get("/settings", withSession, adminOnly, async (c) => {
@@ -354,6 +399,35 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					return c.json({ saved: result.saved }, 200);
 				},
 			)
+			.put(
+				"/foxhole-group",
+				withSession,
+				adminOnly,
+				validator("json", (value, c) => {
+					const body = FoxholeGroupBody(value);
+					return body instanceof type.errors ? c.json({}, 400) : body;
+				}),
+				async (c) => {
+					const posted = c.req.valid("json");
+					const by = editor(c.var.session);
+					const result = await saveFoxholeGroup(db, posted, by);
+					if ("refused" in result) {
+						refused("foxhole-group", result.refused, c.var.session);
+						return c.json(
+							{ refused: result.refused },
+							result.refused === "stale" ? 409 : 422,
+						);
+					}
+					log.info("panel_foxhole_group_saved", {
+						group_id: posted.groupId,
+						username: by.forumUsername,
+						forum_user_id: by.forumUserId,
+					});
+					return c.json({ saved: result.saved }, 200);
+				},
+			)
+			// The Foxhole page's payload, a stub until the page lands.
+			.get("/foxhole", withSession, foxholeOrAdmin, (c) => c.json({}, 200))
 	);
 }
 
@@ -439,16 +513,17 @@ export function panelApp(deps: PanelDeps) {
 			log.info("panel_signin_refused", { cause: check.outcome });
 			return back(check.outcome, pending.next);
 		}
-		const admin = isAdmin(check.user, config.adminGroupIds);
+		const access = await accessOf(deps, check.user);
 		const sessionId = sessions.add({
 			accessToken: exchange.token,
 			user: check.user,
-			admin,
+			...access,
 		});
 		log.info("panel_sign_in", {
 			username: check.user.username,
 			forum_user_id: check.user.user_id,
-			panel_admin: admin,
+			panel_admin: access.admin,
+			foxhole_manager: access.foxholeManager,
 		});
 		setCookie(c, sessionCookie, sessionId, cookieOptions);
 		return c.redirect(pending.next, 303);

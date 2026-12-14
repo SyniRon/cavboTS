@@ -52,13 +52,22 @@ export function Console({ children }: { children: ReactNode }) {
 			</AppShell.Header>
 			<AppShell.Navbar className="rail">
 				{desktop && <div className="rail-mark">{mark}</div>}
-				{user?.admin && (
+				{(user?.admin || user?.foxholeManager) && (
 					<nav className="rail-nav">
+						{user.admin && (
+							<NavLink
+								component={Link}
+								to="/settings"
+								label="Settings"
+								active={pathname === "/settings"}
+								onClick={close}
+							/>
+						)}
 						<NavLink
 							component={Link}
-							to="/settings"
-							label="Settings"
-							active={pathname === "/settings"}
+							to="/foxhole"
+							label="Foxhole"
+							active={pathname === "/foxhole"}
 							onClick={close}
 						/>
 					</nav>

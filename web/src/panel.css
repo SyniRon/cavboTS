@@ -499,3 +499,21 @@ a:hover {
 		font-size: 16px;
 	}
 }
+
+/* The Foxhole group field, gold while it differs from the stored group. */
+.inline {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+}
+.group-id {
+	width: 160px;
+}
+.field.dirty {
+	border-color: var(--gold);
+}
+.errtext {
+	margin-top: 6px;
+	font-size: 13px;
+}

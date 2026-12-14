@@ -99,3 +99,21 @@ export async function saveRankRoles(json: {
 		return res.json();
 	return failed(res);
 }
+
+export async function saveFoxholeGroup(json: {
+	version: number;
+	groupId: number;
+}) {
+	const res = await api["foxhole-group"].$put({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export const foxholeQuery = queryOptions({
+	queryKey: ["foxhole"],
+	queryFn: async () => {
+		const res = await api.foxhole.$get();
+		return res.status === 200 ? res.json() : failed(res);
+	},
+});
