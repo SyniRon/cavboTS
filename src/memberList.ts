@@ -1,5 +1,5 @@
 import {
-	type Collection,
+	Collection,
 	GatewayRateLimitError,
 	type Guild,
 	type GuildMember,
@@ -129,12 +129,17 @@ export function createMemberList(guildId: string) {
 		},
 
 		// The members only once every part has arrived, so no reader sees a
-		// partial list.
+		// partial list. A copy, since a new session clears the cache under a
+		// reader that awaits.
 		read(): MemberList {
 			const connected = guild?.shard.status === Status.Ready;
 			if (!guild?.available) return { status: "no_guild", connected };
 			if (complete)
-				return { status: "complete", connected, members: guild.members.cache };
+				return {
+					status: "complete",
+					connected,
+					members: new Collection(guild.members.cache),
+				};
 			const progress = { partsReceived: seen.size, partsExpected: expected };
 			if (late) return { status: "late", connected, retryAt, ...progress };
 			if (retryAt)

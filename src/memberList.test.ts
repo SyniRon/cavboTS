@@ -95,6 +95,7 @@ describe("member list", () => {
 		await settle();
 		const read = list.read();
 		assert.equal(read.status, "complete");
+		cache.clear();
 		assert.ok(read.status === "complete" && read.members.has("1"));
 	});
 
