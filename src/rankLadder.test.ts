@@ -73,7 +73,12 @@ describe("the rank ladder", () => {
 const by = { forumUserId: 42, forumUsername: "Example.R" };
 const eligible = new Set(["a", "b", "c", "d"]);
 const save = (db: Database, version: number, roles: LadderRoles) =>
-	saveRankRoles(db, { version, ...roles }, eligible, by);
+	saveRankRoles(
+		db,
+		{ version, confirmed: true, ...roles },
+		{ eligible, members: undefined },
+		by,
+	);
 
 describe("saving the rank roles", () => {
 	it("uses the role IDs in code until the first save, and only the saved roles after", async () => {
@@ -87,8 +92,8 @@ describe("saving the rank roles", () => {
 		assert.deepEqual(
 			await saveRankRoles(
 				db,
-				{ version: 0, ranks: { SGT: "a" }, discharged: "" },
-				new Set(["a", codeSgt]),
+				{ version: 0, confirmed: true, ranks: { SGT: "a" }, discharged: "" },
+				{ eligible: new Set(["a", codeSgt]), members: undefined },
 				by,
 			),
 			{ saved: 1 },
@@ -104,12 +109,10 @@ describe("saving the rank roles", () => {
 		const db = await testDatabase();
 		const saved = await readRankLadder(db);
 		const roles = { ...saved.ladder.roles.ranks, SGT: "a", PVT: undefined };
-		await saveRankRoles(
-			db,
-			{ version: 0, ranks: roles, discharged: saved.ladder.roles.discharged },
-			eligible,
-			by,
-		);
+		await save(db, 0, {
+			ranks: roles,
+			discharged: saved.ladder.roles.discharged,
+		});
 		await save(db, 1, { ranks: { ...roles, SGT: "b" }, discharged: "c" });
 
 		const entries = await db.select().from(changeLog).orderBy(changeLog.id);
@@ -164,8 +167,69 @@ describe("saving the rank roles", () => {
 		// Role a was deleted.
 		const gone = new Set(["b", "c"]);
 		const resave = (ranks: LadderRoles["ranks"]) =>
-			saveRankRoles(db, { version: 1, ranks, discharged: null }, gone, by);
+			saveRankRoles(
+				db,
+				{ version: 1, confirmed: true, ranks, discharged: null },
+				{ eligible: gone, members: undefined },
+				by,
+			);
 		assert.deepEqual(await resave({ PVT: "a" }), { refused: "ineligible" });
 		assert.deepEqual(await resave({ SGT: "a", PVT: "c" }), { saved: 2 });
+	});
+
+	it("asks for a confirmed save before it stops members counting as Cav members", async () => {
+		const db = await testDatabase();
+		await save(db, 0, { ranks: { SGT: "a", PVT: "b" }, discharged: null });
+		const attempt = (
+			roles: LadderRoles,
+			members?: string[][],
+			confirmed = false,
+		) =>
+			saveRankRoles(
+				db,
+				{ version: 1, confirmed, ...roles },
+				{ eligible, members },
+				by,
+			);
+		const holders = [["a"], ["a", "c"], ["b"], ["d"]];
+
+		// Clearing SGT drops its two holders, and setting c as the Discharged
+		// role drops the SGT who holds it.
+		assert.deepEqual(
+			await attempt({ ranks: { PVT: "b" }, discharged: null }, holders),
+			{
+				dropped: 2,
+			},
+		);
+		assert.deepEqual(
+			await attempt(
+				{ ranks: { SGT: "a", PVT: "b" }, discharged: "c" },
+				holders,
+			),
+			{ dropped: 1 },
+		);
+		// Without the member list the count is unknown.
+		assert.deepEqual(await attempt({ ranks: { PVT: "b" }, discharged: null }), {
+			dropped: null,
+		});
+		assert.equal((await readRankLadder(db)).version, 1);
+
+		// A role moved to another rank, or a new rank, drops nobody, so it saves.
+		assert.deepEqual(
+			await attempt({
+				ranks: { SGT: "d", PVT: "b", CPL: "a" },
+				discharged: null,
+			}),
+			{ saved: 2 },
+		);
+		assert.deepEqual(
+			await saveRankRoles(
+				db,
+				{ version: 2, confirmed: true, ranks: {}, discharged: null },
+				{ eligible, members: undefined },
+				by,
+			),
+			{ saved: 3 },
+		);
 	});
 });

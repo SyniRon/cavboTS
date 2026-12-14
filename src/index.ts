@@ -8,6 +8,7 @@ import { env } from "./env.ts";
 import { events } from "./events/index.ts";
 import type { EventOf } from "./events/types.ts";
 import { log } from "./log.ts";
+import { memberList } from "./memberList.ts";
 import { startPanel } from "./panel/server.ts";
 
 // Replies repeat member input and forum names, so nothing pings unless a
@@ -43,6 +44,13 @@ const roles = () =>
 			managed,
 		}));
 
+const members = () => {
+	const list = memberList.read();
+	return list.status === "complete"
+		? list.members.map((m) => [...m.roles.cache.keys()])
+		: undefined;
+};
+
 let panel: Server | undefined;
 
 // Node as PID 1 in a container ignores SIGTERM unless it has a handler.
@@ -64,6 +72,7 @@ if (env.panel)
 		config: env.panel,
 		db,
 		roles,
+		members,
 		version: env.version,
 	});
 await client.login(env.discordToken);

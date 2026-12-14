@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import type { Database } from "./db/index.ts";
 import { changeLog, rankRoles } from "./db/schema.ts";
 import type { Editor, Refusal } from "./immuneRoles.ts";
@@ -140,18 +140,45 @@ const fields = [...ranks, "discharged"] as const;
 const roleAt = (roles: LadderRoles, field: (typeof fields)[number]) =>
 	(field === "discharged" ? roles.discharged : roles.ranks[field]) || null;
 
+// Each member by the role IDs they hold.
+type Members = readonly (readonly string[])[];
+
+// How many members a change of ladder stops counting as Cav members. Without
+// the member list, null when the change may stop some, as when a rank role
+// counts for no rank after it or a new Discharged role is set, and 0 when not.
+export function dropped(
+	before: RankLadder,
+	after: RankLadder,
+	members: Members | undefined,
+) {
+	if (members)
+		return members.filter((m) => before.cavMember(m) && !after.cavMember(m))
+			.length;
+	const { discharged } = after.roles;
+	const mayDrop =
+		(discharged !== null && discharged !== before.roles.discharged) ||
+		ranks.some((r) => {
+			const id = before.roles.ranks[r];
+			return id !== undefined && after.rankOf(id) === undefined;
+		});
+	return mayDrop ? null : 0;
+}
+
 // Saves the rank roles and the Discharged role from a form that loaded them
 // at `version`, with the change log entry in the same transaction. A role
 // must be eligible, or already stored in the same place: a deleted role
 // stays on its rank until someone changes it, and never moves to another. A
 // role counts for one rank at most, and the Discharged role is no rank's. A
-// refusal writes nothing.
+// save that may stop members counting as Cav members waits for one the
+// admin confirmed, and answers how many. A refusal writes nothing.
 export async function saveRankRoles(
 	db: Database,
-	posted: { version: number } & LadderRoles,
-	eligible: ReadonlySet<string>,
+	posted: { version: number; confirmed: boolean } & LadderRoles,
+	guild: { eligible: ReadonlySet<string>; members: Members | undefined },
 	by: Editor,
-): Promise<{ saved: number } | { refused: RankRolesRefusal }> {
+): Promise<
+	{ saved: number } | { refused: RankRolesRefusal } | { dropped: number | null }
+> {
 	return db.transaction(async (tx) => {
 		const before = await readRankLadder(tx);
 		if (posted.version !== before.version) return { refused: "stale" };
@@ -169,7 +196,9 @@ export async function saveRankRoles(
 			const id = roleAt(after, field);
 			return id ? [{ id, stored: roleAt(was, field) }] : [];
 		});
-		if (placed.some(({ id, stored }) => id !== stored && !eligible.has(id)))
+		if (
+			placed.some(({ id, stored }) => id !== stored && !guild.eligible.has(id))
+		)
 			return { refused: "ineligible" };
 		if (new Set(placed.map(({ id }) => id)).size !== placed.length)
 			return { refused: "duplicate" };
@@ -183,6 +212,10 @@ export async function saveRankRoles(
 			}),
 		);
 		if (Object.keys(diff).length === 0) return { refused: "unchanged" };
+		if (!posted.confirmed) {
+			const n = dropped(before.ladder, rankLadder(after), guild.members);
+			if (n !== 0) return { dropped: n };
+		}
 
 		// A save that lands between this read and the write moves the version
 		// on, so the write matches no row and this save is stale.
@@ -204,6 +237,15 @@ export async function saveRankRoles(
 		return { saved: written.version };
 	});
 }
+
+// The newest saves of the rank roles, newest first.
+export const rankRoleChanges = (db: Database, limit = 10) =>
+	db
+		.select()
+		.from(changeLog)
+		.where(eq(changeLog.action, "rank_roles"))
+		.orderBy(desc(changeLog.id))
+		.limit(limit);
 
 // The ranks whose rank role, and whether the Discharged role, is missing
 // from the guild's live roles. A rank with no rank role is not missing.

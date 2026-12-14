@@ -11,6 +11,7 @@ import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
+import { readRankLadder } from "../rankLadder.ts";
 import type { ForumUser } from "./auth.ts";
 import { panelHandler, type Role } from "./server.ts";
 
@@ -116,6 +117,7 @@ async function scene(t: TestContext) {
 			config,
 			db,
 			roles: () => roles,
+			members: () => [["10"], ["10", "11"], ["11"]],
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
@@ -244,7 +246,13 @@ describe("the panel", () => {
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
+		const rankSave = await b.go("/api/rank-roles", {
+			method: "PUT",
+			json: { version: 0, ranks: {}, discharged: null, confirmed: true },
+		});
+		assert.equal(rankSave.status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
+		assert.equal((await readRankLadder(db)).version, 0);
 	});
 
 	it("refuses a save another site sent", async (t) => {
@@ -282,6 +290,34 @@ describe("the panel", () => {
 			roleIds: ["10"],
 			version: 1,
 		});
+	});
+
+	it("saves the rank roles once the admin confirms the members it drops", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const put = (json: object) =>
+			b.go("/api/rank-roles", { method: "PUT", json });
+		const clearSgt = { version: 1, ranks: {}, discharged: null };
+
+		// Nobody holds the role IDs in code, so the first save drops nobody.
+		const first = { ranks: { SGT: "10" }, discharged: "", confirmed: false };
+		assert.deepEqual((await put({ version: 0, ...first })).json(), {
+			saved: 1,
+		});
+		assert.deepEqual((await put({ ...clearSgt, confirmed: false })).json(), {
+			dropped: 2,
+		});
+		assert.deepEqual((await put({ ...clearSgt, confirmed: true })).json(), {
+			saved: 2,
+		});
+
+		const { rankRoles, holders } = (await b.go("/api/settings")).json();
+		assert.deepEqual(holders, { "10": 2, "11": 2 });
+		assert.equal(rankRoles.version, 2);
+		assert.deepEqual(rankRoles.changes[0].fields, [
+			{ field: "SGT", before: "Command Staff", after: null },
+		]);
 	});
 
 	it("serves the client's pages, and lets a browser keep a hashed asset", async (t) => {

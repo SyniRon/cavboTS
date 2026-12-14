@@ -5,6 +5,7 @@ import {
 	AppShell,
 	Burger,
 	Button,
+	ColorSwatch,
 	NavLink,
 	Paper,
 	Text,
@@ -130,3 +131,23 @@ export function Note({
 }: AlertProps & { tone: "red" | "gray" | "green" }) {
 	return <Alert className="note" data-tone={tone} {...props} />;
 }
+
+// Why a stored role can't be chosen again.
+export const reasons = {
+	deleted: "not in the server",
+	managed: "managed by an integration",
+};
+
+const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+// A time as the regiment writes it, in Zulu (GLOSSARY.md).
+export const zulu = (at: Date) =>
+	`${at.getUTCDate()} ${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
+
+export const Dot = ({ colour }: { colour: string | null | undefined }) => (
+	<ColorSwatch
+		color={colour ?? "var(--line-hi)"}
+		size={10}
+		withShadow={false}
+	/>
+);
