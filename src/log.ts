@@ -22,8 +22,8 @@ const configured = levels.indexOf(
 
 // Runs in catch paths, so it must not throw on circular or bigint values. An
 // Error logs its stack alone, and depth 0 hides nested ones: an Error's own
-// properties can hold a URL with an interaction token. Sentry gets this text
-// too, and so hides the same.
+// properties can hold a URL with an interaction token. Sentry's extras are
+// this text too, and so hide the same.
 function text(value: unknown): string {
 	return value instanceof Error
 		? (value.stack ?? value.message)

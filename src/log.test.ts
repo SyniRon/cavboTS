@@ -16,7 +16,6 @@ init({
 describe("log.error", () => {
 	it("sends an ERROR line to Sentry, and no other level", async (t) => {
 		t.mock.method(process.stdout, "write", () => true);
-		sent.length = 0;
 
 		log.warn("expected_failure");
 		log.error("command_failed", {
