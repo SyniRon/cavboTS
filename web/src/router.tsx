@@ -6,8 +6,15 @@ import {
 	Outlet,
 	redirect,
 } from "@tanstack/react-router";
-import { frameQuery, queryClient, sessionQuery, settingsQuery } from "./api.ts";
+import {
+	foxholeQuery,
+	frameQuery,
+	queryClient,
+	sessionQuery,
+	settingsQuery,
+} from "./api.ts";
 import { Console } from "./console.tsx";
+import { Foxhole } from "./foxhole.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
 import { NoAccess, NotFound, PanelErrorView } from "./status.tsx";
@@ -45,6 +52,7 @@ const landingRoute = createRoute({
 	path: "/",
 	beforeLoad: ({ context }) => {
 		if (context.session.admin) throw redirect({ to: "/settings" });
+		if (context.session.foxholeManager) throw redirect({ to: "/foxhole" });
 	},
 	component: NoAccess,
 });
@@ -57,10 +65,17 @@ const settingsRoute = createRoute({
 	component: Settings,
 });
 
+const foxholeRoute = createRoute({
+	getParentRoute: () => sessionRoute,
+	path: "/foxhole",
+	loader: ({ context }) => context.queryClient.fetchQuery(foxholeQuery),
+	component: Foxhole,
+});
+
 export const router = createRouter({
 	routeTree: rootRoute.addChildren([
 		signinRoute,
-		sessionRoute.addChildren([landingRoute, settingsRoute]),
+		sessionRoute.addChildren([landingRoute, settingsRoute, foxholeRoute]),
 	]),
 	context: { queryClient },
 	defaultErrorComponent: PanelErrorView,

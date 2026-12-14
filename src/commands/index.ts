@@ -1,6 +1,7 @@
 import afsm from "./afsm.ts";
 import awol from "./awol.ts";
 import enlist from "./enlist.ts";
+import foxhole, { bulkaddInternal } from "./foxhole.ts";
 import gamertagSearch from "./gamertagSearch.ts";
 import helpline from "./helpline.ts";
 import infractions from "./infractions.ts";
@@ -18,6 +19,8 @@ export const commands: Command[] = [
 	afsm,
 	awol,
 	enlist,
+	foxhole,
+	bulkaddInternal,
 	gamertagSearch,
 	helpline,
 	infractions,

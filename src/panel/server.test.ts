@@ -6,13 +6,26 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import type { Database } from "../db/index.ts";
 import { changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
+import type { Member } from "../foxhole/core.ts";
+import {
+	createFoxholeRuntime,
+	type FoxholeRuntime,
+} from "../foxhole/runtime.ts";
+import {
+	endReport,
+	readFoxholeGroup,
+	readRecords,
+	startReport,
+} from "../foxhole/store.ts";
 import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
 import type { ForumUser } from "./auth.ts";
+import type { FoxholeDeps } from "./foxhole.ts";
 import { panelHandler, type Role } from "./server.ts";
 
 const config: PanelConfig = {
@@ -106,18 +119,91 @@ function webBuild() {
 	return dir;
 }
 
-async function scene(t: TestContext) {
+const foxholeMember = (id: string, roleIds: string[]): Member => ({
+	id,
+	username: `user${id}`,
+	globalName: null,
+	nick: `Name ${id}`,
+	roleIds,
+});
+
+// Discord as the Foxhole API sees it: the members, the Foxhole roles as
+// ri and re, and role calls that are recorded and wait while held.
+function fakeFoxhole() {
+	let held: Promise<void> | undefined;
+	const f = {
+		list: [
+			foxholeMember("1", ["ri"]),
+			foxholeMember("2", ["ri", "re"]),
+			foxholeMember("3", []),
+		],
+		complete: true,
+		calls: [] as string[],
+		hold() {
+			let release = () => {};
+			held = new Promise((resolve) => {
+				release = resolve;
+			});
+			return () => {
+				held = undefined;
+				release();
+			};
+		},
+	};
+	const members: FoxholeDeps["members"] = () =>
+		f.complete
+			? {
+					status: "complete",
+					connected: true,
+					members: new Map(f.list.map((m) => [m.id, m])),
+				}
+			: {
+					status: "arriving",
+					connected: true,
+					partsReceived: 1,
+					partsExpected: 3,
+				};
+	const call = (op: string) => async (memberId: string, roleId: string) => {
+		f.calls.push(`${op} ${memberId} ${roleId}`);
+		await held;
+	};
+	const discord = {
+		roles: { add: call("add"), remove: call("remove") },
+		members: () => {
+			const list = members();
+			return list.status === "complete" ? list.members : undefined;
+		},
+		roleIds: () => ({ internal: "ri", external: "re" }),
+	};
+	return { f, discord, members };
+}
+
+// `runtime` stands in for parts of the Foxhole runtime.
+async function scene(
+	t: TestContext,
+	runtime?: (db: Database) => Partial<FoxholeRuntime>,
+) {
 	for (const level of ["info", "warn", "error"] as const)
 		t.mock.method(log, level, () => {});
 	const db = await testDatabase();
 	const forum = fakeForum();
 	const clock = { now: 0 };
+	const foxhole = fakeFoxhole();
 	const server = createServer(
 		panelHandler({
 			config,
 			db,
 			roles: () => roles,
 			members: () => [["10"], ["10", "11"], ["11"]],
+			foxhole: {
+				runtime: {
+					...createFoxholeRuntime(db, foxhole.discord),
+					...runtime?.(db),
+				},
+				members: foxhole.members,
+				roleIds: foxhole.discord.roleIds,
+				roster: async () => "failed",
+			},
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
@@ -183,7 +269,7 @@ async function scene(t: TestContext) {
 		};
 		return { go, save, signIn };
 	};
-	return { db, forum, clock, browser, origin };
+	return { db, forum, clock, browser, origin, fx: foxhole.f };
 }
 
 describe("the panel", () => {
@@ -211,7 +297,11 @@ describe("the panel", () => {
 		});
 		assert.equal(chunked, 303);
 		const session = await b.go("/api/session");
-		assert.deepEqual(session.json(), { username: admin.username, admin: true });
+		assert.deepEqual(session.json(), {
+			username: admin.username,
+			admin: true,
+			foxholeManager: false,
+		});
 		const ids = (await b.go("/api/settings"))
 			.json()
 			.choices.map((r: { id: string }) => r.id);
@@ -243,6 +333,7 @@ describe("the panel", () => {
 		assert.deepEqual((await b.go("/api/session")).json(), {
 			username: member.username,
 			admin: false,
+			foxholeManager: false,
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
@@ -251,8 +342,47 @@ describe("the panel", () => {
 			json: { version: 0, ranks: {}, discharged: null, confirmed: null },
 		});
 		assert.equal(rankSave.status, 403);
+		const groupSave = await b.go("/api/foxhole-group", {
+			method: "PUT",
+			json: { version: 0, groupId: 5 },
+		});
+		assert.equal(groupSave.status, 403);
 		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
 		assert.equal((await readRankLadder(db)).version, 0);
+		assert.equal((await readFoxholeGroup(db)).version, 0);
+	});
+
+	it("opens the Foxhole page to the Foxhole group's members from the request after a save names it", async (t) => {
+		const { browser } = await scene(t);
+		const a = browser();
+		const m = browser();
+		await a.signIn(admin);
+		await m.signIn(member);
+		const saveGroup = (version: number, groupId: number) =>
+			a.go("/api/foxhole-group", { method: "PUT", json: { version, groupId } });
+		assert.equal((await a.go("/api/foxhole")).status, 200);
+		assert.equal((await m.go("/api/foxhole")).status, 403);
+
+		assert.deepEqual((await saveGroup(0, 5)).json(), { saved: 1 });
+		assert.equal((await m.go("/api/session")).json().foxholeManager, true);
+		assert.equal((await m.go("/api/foxhole")).status, 200);
+		assert.equal((await m.go("/api/settings")).status, 403);
+
+		const stale = await saveGroup(0, 7);
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+		const unchanged = await saveGroup(1, 5);
+		assert.equal(unchanged.status, 422);
+		assert.deepEqual(unchanged.json(), { refused: "unchanged" });
+		const { foxholeGroup } = (await a.go("/api/settings")).json();
+		assert.equal(foxholeGroup.groupId, 5);
+		assert.deepEqual(
+			foxholeGroup.changes.map((c: { before: number; after: number }) => [
+				c.before,
+				c.after,
+			]),
+			[[323, 5]],
+		);
 	});
 
 	it("refuses a save another site sent", async (t) => {
@@ -353,5 +483,236 @@ describe("the panel", () => {
 		const refused = await b.go("/api/settings");
 		assert.deepEqual(refused.json(), { cause: "expired" });
 		assert.deepEqual((await b.go("/api/settings")).json(), {});
+	});
+});
+
+describe("the Foxhole API", () => {
+	type Browser = ReturnType<Awaited<ReturnType<typeof scene>>["browser"]>;
+	const post = (b: Browser, path: string, json: unknown) =>
+		b.go(`/api/foxhole/${path}`, { json });
+
+	// The page once no action is running.
+	async function settled(b: Browser) {
+		for (let i = 0; i < 200; i++) {
+			const page = (await b.go("/api/foxhole")).json();
+			if (page.running === null) return page;
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		assert.fail("the action never ended");
+	}
+
+	it("refuses a write from someone who is neither a Foxhole manager nor a panel admin", async (t) => {
+		const { browser, db, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(member);
+		const approval = await post(b, "approvals", {
+			op: "approve",
+			memberIds: ["1"],
+		});
+		assert.equal(approval.status, 403);
+		const action = await post(b, "actions", {
+			kind: "purge",
+			scope: "internal",
+			pairs: [{ id: "1", role: "internal" }],
+		});
+		assert.equal(action.status, 403);
+		assert.deepEqual(fx.calls, []);
+		assert.equal((await readRecords(db)).size, 0);
+	});
+
+	it("saves a note over the note the page loaded, and says when clearing it takes the member off the page", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const put = (before: string, note: string) =>
+			b.go("/api/foxhole/notes/1", { method: "PUT", json: { before, note } });
+
+		assert.deepEqual((await put("", "Artillery")).json(), {
+			saved: "Artillery",
+			offPage: false,
+		});
+		const stale = await put("", "Logi");
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+
+		fx.list[0] = foxholeMember("1", []);
+		assert.deepEqual((await put("Artillery", "")).json(), {
+			saved: "",
+			offPage: true,
+		});
+	});
+
+	it("approves the selected holders and answers with those it skipped", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const approve = (memberIds: string[]) =>
+			post(b, "approvals", { op: "approve", memberIds });
+
+		assert.deepEqual((await approve(["1", "3"])).json(), { skipped: ["3"] });
+		const again = await approve(["1"]);
+		assert.equal(again.status, 409);
+		assert.deepEqual(again.json(), { refused: "nobody-to-change" });
+		const { holders } = (await b.go("/api/foxhole")).json();
+		assert.deepEqual(
+			holders.map((h: { id: string; approved: string[] }) => [
+				h.id,
+				h.approved,
+			]),
+			[
+				["1", ["internal"]],
+				["2", []],
+			],
+		);
+	});
+
+	it("changes only the posted members its re-plan still holds", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		// 2 holds Internal but wasn't posted, and 3 holds nothing.
+		const confirm = await post(b, "actions", {
+			kind: "purge",
+			scope: "internal",
+			pairs: [
+				{ id: "1", role: "internal" },
+				{ id: "3", role: "internal" },
+			],
+		});
+		assert.equal(confirm.status, 200);
+		const { latestReport } = await settled(b);
+		assert.equal(latestReport.id, confirm.json().started);
+		assert.equal(latestReport.outcome, "done");
+		assert.deepEqual(fx.calls, ["remove 1 ri"]);
+	});
+
+	it("refuses a Confirm that changes nobody or comes while an action runs, and a Stop from a stale page", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const nobody = await post(b, "actions", {
+			kind: "removal",
+			role: "internal",
+			memberIds: ["3"],
+		});
+		assert.equal(nobody.status, 409);
+		assert.deepEqual(nobody.json(), { refused: "nobody-to-change" });
+
+		const release = fx.hold();
+		const first = await post(b, "actions", {
+			kind: "purge",
+			scope: "both",
+			pairs: [
+				{ id: "2", role: "external" },
+				{ id: "1", role: "internal" },
+				{ id: "2", role: "internal" },
+			],
+		});
+		const reportId = first.json().started;
+		const second = await post(b, "actions", {
+			kind: "add",
+			role: "external",
+			memberIds: ["1"],
+		});
+		assert.equal(second.status, 409);
+		assert.deepEqual(second.json(), { refused: "running" });
+
+		const stale = await post(b, "stop", { reportId: reportId - 1 });
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+		assert.equal((await post(b, "stop", { reportId })).status, 200);
+		release();
+		const { latestReport } = await settled(b);
+		assert.equal(latestReport.outcome, "stopped");
+		assert.equal(latestReport.stoppedBy, admin.username);
+		assert.equal(fx.calls.length, 1);
+	});
+
+	it("shows an action that ends while the page loads as ended, not cut off", async (t) => {
+		let reportId = 0;
+		// The action ends after the page has read the reports: its end write
+		// is under way once the slot reads empty.
+		// This relies on PGlite running queries in the order they are issued.
+		const { browser, db } = await scene(t, (db) => ({
+			liveReportId: () => undefined,
+			status: () => {
+				void endReport(db, reportId, { outcome: "done" });
+				return undefined;
+			},
+		}));
+		const b = browser();
+		await b.signIn(admin);
+		reportId = await startReport(
+			db,
+			{
+				kind: "purge",
+				roles: ["internal"],
+				members: [
+					{ id: "1", displayName: "a", username: "a", role: "internal" },
+				],
+			},
+			{ forumUserId: 1, forumUsername: admin.username },
+		);
+		const page = (await b.go("/api/foxhole")).json();
+		assert.equal(page.running, null);
+		assert.equal(page.latestReport.outcome, "done");
+		assert.equal(page.log[0].outcome, "done");
+	});
+
+	it("shows an action that starts while the page reads a cut-off report as running", async (t) => {
+		let started: number | undefined;
+		const members = [
+			{ id: "1", displayName: "a", username: "a", role: "internal" as const },
+		];
+		const by = { forumUserId: 1, forumUsername: admin.username };
+		// A cut-off report makes the page read the reports twice, and a new
+		// action starts in between. This relies on PGlite running queries in
+		// the order they are issued.
+		const { browser, db } = await scene(t, (db) => ({
+			liveReportId: () => started,
+			status: () => {
+				if (started === undefined) {
+					void startReport(
+						db,
+						{ kind: "purge", roles: ["internal"], members },
+						by,
+					).then((id) => {
+						started = id;
+					});
+					return undefined;
+				}
+				return {
+					name: "Purge Internal",
+					startedBy: admin.username,
+					done: 0,
+					total: 1,
+					toChange: 1,
+					reportId: started,
+				};
+			},
+		}));
+		const b = browser();
+		await b.signIn(admin);
+		await startReport(db, { kind: "purge", roles: ["internal"], members }, by);
+		const page = (await b.go("/api/foxhole")).json();
+		assert.equal(page.latestReport.id, started);
+		assert.equal(page.latestReport.outcome, "running");
+		assert.equal(page.running?.reportId, started);
+	});
+
+	it("answers 503 while the member list is partial", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		fx.complete = false;
+		const page = await b.go("/api/foxhole");
+		assert.equal(page.status, 503);
+		assert.equal(page.json().memberList.status, "arriving");
+		const preview = await post(b, "preview", {
+			kind: "purge",
+			scope: "internal",
+		});
+		assert.equal(preview.status, 503);
+		assert.deepEqual(preview.json(), { refused: "member-list" });
 	});
 });

@@ -77,6 +77,8 @@ const Roster = type({
 		// UTC, as "2026-05-15 13:04:05". Read per member, so one bad date
 		// skips one member and not the roster.
 		lastForumPostDate: "string",
+		// The Discord account the milpac names, empty or absent for none.
+		"discordId?": "string | null",
 	}),
 });
 export type Roster = typeof Roster.infer;

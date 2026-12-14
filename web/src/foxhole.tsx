@@ -1,0 +1,241 @@
+import { Anchor, Button, Progress, Tabs } from "@mantine/core";
+import {
+	useMutation,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import {
+	type FoxholePage,
+	type FoxholeWait,
+	foxholeQuery,
+	stopAction,
+} from "./api.ts";
+import { Block, Note, PageTitle, zulu } from "./console.tsx";
+import { type Tab, useActions, WarActions } from "./foxholeActions.tsx";
+import { Holders, NoRole, nameList, Who } from "./foxholeHolders.tsx";
+import { rolesLabel } from "./foxholeModel.ts";
+
+const listText = (list: FoxholeWait["memberList"]) => {
+	switch (list.status) {
+		case "arriving":
+			return `Waiting for the member list from Discord${list.partsExpected ? ` (${list.partsReceived} of ${list.partsExpected})` : ""}.`;
+		case "refused":
+			return "Discord stopped the member list fetch. Cavbot2 asks again shortly.";
+		case "late":
+			return "Discord took too long to send the member list. Cavbot2 asks again shortly.";
+		case "no_guild":
+			return "Discord hasn't sent the server yet.";
+	}
+};
+
+// The Foxhole page (GLOSSARY.md). It waits out a partial member list, asking
+// again every 5 s.
+export function Foxhole() {
+	const { data } = useSuspenseQuery(foxholeQuery);
+	if ("refused" in data)
+		return (
+			<>
+				<PageTitle title="Foxhole" />
+				<div className="narrow" role="status">
+					<Note tone="gray">
+						{listText(data.memberList)} The page loads once it has arrived.
+					</Note>
+				</div>
+			</>
+		);
+	return <Page page={data} />;
+}
+
+const tabs = ["holders", "norole", "actions", "log"] as const;
+
+function Page({ page }: { page: FoxholePage }) {
+	const [tab, setTab] = useState<Tab>("holders");
+	// The selection (GLOSSARY.md) lasts through searches, filters and tabs.
+	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+	const actions = useActions(setTab, () => setSelection(new Set()));
+
+	return (
+		<>
+			<PageTitle title="Foxhole" />
+			{page.missingRoles.length > 0 && (
+				<Note tone="gray">
+					The server has no {rolesLabel(page.missingRoles)} Foxhole role, so
+					nothing can give or take it.
+				</Note>
+			)}
+			{page.running && (
+				<Running
+					running={page.running}
+					toActions={tab === "actions" ? undefined : () => setTab("actions")}
+				/>
+			)}
+			<Tabs
+				value={tab}
+				onChange={(v) => {
+					const next = tabs.find((t) => t === v);
+					if (next) setTab(next);
+				}}
+				classNames={{ list: "fx-tabs", tab: "fx-tab" }}
+			>
+				<Tabs.List>
+					<Tabs.Tab value="holders">
+						Holders <span className="ct">{page.counts.all}</span>
+					</Tabs.Tab>
+					<Tabs.Tab value="norole">
+						No role <span className="ct">{page.counts.noRole}</span>
+					</Tabs.Tab>
+					<Tabs.Tab value="actions">War actions</Tabs.Tab>
+					<Tabs.Tab value="log">Change log</Tabs.Tab>
+				</Tabs.List>
+				<Tabs.Panel value="holders">
+					<Holders
+						page={page}
+						selection={selection}
+						setSelection={setSelection}
+						onRemove={(role, memberIds) =>
+							actions.preview.mutate({
+								body: { kind: "removal", role, memberIds },
+								back: "holders",
+							})
+						}
+					/>
+				</Tabs.Panel>
+				<Tabs.Panel value="norole">
+					<NoRole page={page} />
+				</Tabs.Panel>
+				<Tabs.Panel value="actions">
+					<WarActions page={page} actions={actions} />
+				</Tabs.Panel>
+				<Tabs.Panel value="log">
+					<ChangeLog log={page.log} />
+				</Tabs.Panel>
+			</Tabs>
+		</>
+	);
+}
+
+// The running action, on every tab. The bar moves only when the page asks
+// again, every 3 s.
+function Running({
+	running,
+	toActions,
+}: {
+	running: NonNullable<FoxholePage["running"]>;
+	toActions: (() => void) | undefined;
+}) {
+	const queryClient = useQueryClient();
+	const stop = useMutation({
+		mutationFn: stopAction,
+		throwOnError: true,
+		// A stale Stop means the action has ended, which the page shows.
+		onSuccess: () =>
+			queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey }),
+	});
+	const { reportId } = running;
+	return (
+		<div className="status" role="status">
+			<span>
+				<b>{running.name}</b> is running. {running.done} of {running.total}{" "}
+				done, about {running.left} left.
+			</span>
+			<Progress
+				className="bar"
+				value={running.total ? (running.done / running.total) * 100 : 0}
+				transitionDuration={0}
+				aria-label="Progress"
+			/>
+			{toActions && (
+				<Anchor component="button" type="button" onClick={toActions}>
+					War actions
+				</Anchor>
+			)}
+			<span className="end">
+				{running.stopPressedBy ? (
+					`Stopping: ${running.stopPressedBy} pressed Stop.`
+				) : reportId !== undefined ? (
+					<Button
+						className="sm dl"
+						disabled={stop.isPending}
+						onClick={() => stop.mutate(reportId)}
+					>
+						Stop
+					</Button>
+				) : null}
+			</span>
+		</div>
+	);
+}
+
+type LogRow = FoxholePage["log"][number];
+
+const saveLabels = {
+	approve: "Approve",
+	clear_approval: "Clear approval",
+	note: "Note",
+};
+
+function logDetail(row: LogRow): ReactNode {
+	if (row.type === "report") {
+		const { changed, skipped, failed, notAttempted } = row.counts;
+		const parts = [
+			changed && `changed ${changed}`,
+			skipped && `skipped ${skipped}`,
+			failed && `failed ${failed}`,
+			notAttempted && `not attempted ${notAttempted}`,
+			row.outcome === "stopped" && "stopped",
+			row.outcome === "running" && "running",
+			row.outcome === "restart" && "cut off before it ended",
+		].filter(Boolean);
+		return parts.join(", ") || "nobody changed";
+	}
+	const [first] = row.members;
+	if (row.action === "note")
+		return (
+			first && (
+				<>
+					<Who m={first} /> <del>{row.note?.before || "none"}</del>{" "}
+					<ins>{row.note?.after || "none"}</ins>
+				</>
+			)
+		);
+	const Mark = row.action === "approve" ? "ins" : "del";
+	const groups = new Map<string, typeof row.members>();
+	for (const m of row.members) {
+		const key = rolesLabel(m.roles ?? []);
+		groups.set(key, [...(groups.get(key) ?? []), m]);
+	}
+	return [...groups].map(([roles, ms], i) => (
+		<span key={roles}>
+			{i > 0 && "; "}
+			{nameList(ms)} <Mark>approved {roles}</Mark>
+		</span>
+	));
+}
+
+function ChangeLog({ log }: { log: FoxholePage["log"] }) {
+	return (
+		<Block title="Change log">
+			{log.length ? (
+				<table className="flatlog fx-log">
+					<tbody>
+						{log.map((row) => (
+							<tr key={`${row.type}-${row.id}`}>
+								<td>
+									<time dateTime={row.at}>{zulu(new Date(row.at))}</time>
+								</td>
+								<td className="who">{row.by}</td>
+								<td className="nw">
+									{row.type === "report" ? row.name : saveLabels[row.action]}
+								</td>
+								<td>{logDetail(row)}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			) : (
+				<div className="block-row">No changes made on this page yet.</div>
+			)}
+		</Block>
+	);
+}

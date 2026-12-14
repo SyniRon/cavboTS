@@ -9,6 +9,12 @@ import {
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+import type {
+	ActionKind,
+	FoxholeRole,
+	Names,
+	ReportMember,
+} from "../foxhole/core.ts";
 import type { RankRoles } from "../rankLadder.ts";
 
 // Every table of the bot is in this Postgres schema. The Go bot's tables stay
@@ -77,6 +83,78 @@ export const changeLog = bot.table("change_log", {
 	forumUserId: integer("forum_user_id").notNull(),
 	forumUsername: text("forum_username").notNull(),
 	at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-	action: text().$type<"immune_roles" | "rank_roles">().notNull(),
+	action: text()
+		.$type<"immune_roles" | "rank_roles" | "foxhole_group">()
+		.notNull(),
 	diff: jsonb().$type<Record<string, Change>>().notNull(),
+});
+
+// The Foxhole group (GLOSSARY.md), in one row that the panel's first save
+// writes. No row is group 323 at version 0.
+export const foxholeGroup = bot.table(
+	"foxhole_group",
+	{
+		one: boolean().primaryKey().default(true),
+		groupId: integer("group_id").notNull(),
+		version: integer().notNull(),
+	},
+	(table) => [check("foxhole_group_one_row", sql`${table.one}`)],
+);
+
+// A member's note and approvals (GLOSSARY.md), under the names last seen on
+// a write. A row exists only while it holds a note or an approval, and
+// outlives the member's roles and their leaving the server.
+export const foxholeRecords = bot.table(
+	"foxhole_records",
+	{
+		memberId: text("member_id").primaryKey(),
+		note: text().notNull().default(""),
+		approvedInternal: boolean("approved_internal").notNull().default(false),
+		approvedExternal: boolean("approved_external").notNull().default(false),
+		displayName: text("display_name").notNull(),
+		username: text().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		check(
+			"foxhole_records_not_empty",
+			sql`${table.note} <> '' or ${table.approvedInternal} or ${table.approvedExternal}`,
+		),
+	],
+);
+
+export type LoggedMember = Names & { id: string; roles?: FoxholeRole[] };
+
+// One row per note or approvals save on the Foxhole page. Reports are the
+// Foxhole actions' entries, and the page merges the two by time.
+export const foxholeLog = bot.table("foxhole_log", {
+	id: integer().primaryKey().generatedAlwaysAsIdentity(),
+	forumUserId: integer("forum_user_id").notNull(),
+	forumUsername: text("forum_username").notNull(),
+	at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	action: text().$type<"note" | "approve" | "clear_approval">().notNull(),
+	members: jsonb().$type<LoggedMember[]>().notNull(),
+	note: jsonb().$type<{ before: string; after: string }>(),
+});
+
+// One row per Foxhole action, its report (GLOSSARY.md). A row with no
+// ended_at that is not the action running now was cut off by a restart.
+export const foxholeReports = bot.table("foxhole_reports", {
+	id: integer().primaryKey().generatedAlwaysAsIdentity(),
+	kind: text().$type<ActionKind>().notNull(),
+	roles: text().$type<FoxholeRole>().array().notNull(),
+	unit: text(),
+	retryOf: integer("retry_of"),
+	forumUserId: integer("forum_user_id").notNull(),
+	forumUsername: text("forum_username").notNull(),
+	startedAt: timestamp("started_at", { withTimezone: true })
+		.notNull()
+		.defaultNow(),
+	endedAt: timestamp("ended_at", { withTimezone: true }),
+	outcome: text().$type<"done" | "stopped">(),
+	// The forum username of who pressed Stop.
+	stoppedBy: text("stopped_by"),
+	members: jsonb().$type<ReportMember[]>().notNull(),
 });

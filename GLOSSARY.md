@@ -222,8 +222,8 @@ for the role).
 
 **Foxhole page**:
 The panel page that lists every Foxhole role holder and approved Foxholer
-with their notes, and starts Foxhole actions. Its second view
-is the no-role view.
+with their notes, and starts Foxhole actions. Its tabs hold the holder
+list, the no-role view, the action blocks and its change log.
 _Avoid_: warden page, warden dashboard.
 
 **Holder list**:
@@ -234,9 +234,8 @@ guild).
 
 **Selection**:
 The members a Foxhole manager has ticked in the holder list. It lasts
-through searches, filters, visits to the no-role view and reloads of the
-page, and ends when an Approve, a Clear approval or a removal made from it
-goes ahead.
+through searches, filters and tab switches but not a reload, and ends
+when an Approve, a Clear approval or a removal made from it goes ahead.
 _Avoid_: ticked members, selected set. A picker's selected set is its
 stored items.
 
@@ -251,7 +250,7 @@ members, Add a unit's roster and After a war.
 _Avoid_: action panel, action form.
 
 **No-role view**:
-The Foxhole page's second view, which lists the members with a note who hold
+The Foxhole page's No role tab, which lists the members with a note who hold
 no Foxhole role and have no approval.
 _Avoid_: holder list (nobody in it holds a Foxhole role).
 
@@ -272,8 +271,7 @@ _Avoid_: member cache, roster (a unit's roster is a different list).
 **Foxhole action**:
 One change to who holds the Foxhole roles, made on the Foxhole page or by a
 `/foxhole` command: an add, a removal, a roster add, a purge or a re-add of
-the approved Foxholers. One started on the page never runs alongside
-another from either path, though two commands may still run together.
+the approved Foxholers. No two run at once, whichever path started them.
 _Avoid_: bulk action, job, task, operation, lock (a spawned channel's
 state, not the rule that keeps two actions apart), starter for who started
 one (a recording's).
@@ -292,8 +290,9 @@ _Avoid_: current report, last report. "Last" can read as the final one.
 
 **Retry**:
 Starting a finished Foxhole action again on only the members its report
-missed: those it failed on, then those it never attempted. It opens that
-action's preview, or a purge's or re-add's confirmation, holding only them.
+missed: those it failed on, then those it never attempted. It opens a
+preview holding only them, even for a re-add, which has no preview of its
+own.
 _Avoid_: re-run, resume, re-add (giving approved Foxholers their roles back
 after a war).
 
@@ -521,9 +520,8 @@ _Avoid_: create failure, failed create, failed join, refused join.
 **Preview**:
 What the panel shows of a change before making it, with the Confirm that
 makes it. Removing a hub, deleting a recording and every Foxhole action but a
-re-add have one. So does a rank roles save that stops anyone counting as a
-Cav member. A purge's, like a Retry's of a purge or re-add, is called its
-confirmation.
+re-add have one, and so does a Retry of a re-add. So does a rank roles save
+that stops anyone counting as a Cav member.
 _Avoid_: dry run, summary.
 
 **Save**:
@@ -544,8 +542,7 @@ it started).
 
 **Unsaved edit**:
 What a panel user typed into a form and has not saved, which the panel
-brings back marked not saved yet. A Foxhole note the panel keeps through a
-sign-in is one.
+brings back marked not saved yet.
 _Avoid_: draft, kept values, kept note.
 
 **Change log**:

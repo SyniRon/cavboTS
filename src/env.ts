@@ -67,6 +67,8 @@ export const env = {
 	cavApiOrigin: new URL(process.env.CAV_API_BASE_URL || "https://api.7cav.us")
 		.origin,
 	panel: panel(),
+	// The Foxhole roles are this name plus " Internal" and " External".
+	foxholeRoleBaseName: process.env.FOXHOLE_ROLE_BASE_NAME || "Verified Foxhole",
 	// The release tag, from the image build. The panel shows it.
 	version: process.env.VERSION || "dev",
 };

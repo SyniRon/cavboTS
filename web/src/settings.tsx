@@ -16,6 +16,7 @@ import { useState } from "react";
 import type { Refusal } from "../../src/immuneRoles.ts";
 import { saveImmuneRoles, settingsQuery } from "./api.ts";
 import { Block, Dot, Note, PageTitle, reasons, zulu } from "./console.tsx";
+import { FoxholeGroup } from "./foxholeGroup.tsx";
 import { RankRoles } from "./rankRoles.tsx";
 
 // "overtaken" is a stale save from a page with no change of its own.
@@ -195,6 +196,7 @@ export function Settings() {
 				</Block>
 			</div>
 			<RankRoles />
+			<FoxholeGroup />
 		</>
 	);
 }
