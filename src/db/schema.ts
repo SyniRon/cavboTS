@@ -9,6 +9,7 @@ import {
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+import type { RankRoles } from "../rankLadder.ts";
 
 // Every table of the bot is in this Postgres schema. The Go bot's tables stay
 // in public until cutover, so the two never share a name.
@@ -53,6 +54,20 @@ export const immuneRoles = bot.table(
 	(table) => [check("immune_roles_one_row", sql`${table.one}`)],
 );
 
+// The rank roles and the Discharged role (GLOSSARY.md), in one row that the
+// panel's first save writes. No row is the role IDs in code at version 0. A
+// null Discharged role is none.
+export const rankRoles = bot.table(
+	"rank_roles",
+	{
+		one: boolean().primaryKey().default(true),
+		ranks: jsonb().$type<RankRoles>().notNull(),
+		dischargedRoleId: text("discharged_role_id"),
+		version: integer().notNull(),
+	},
+	(table) => [check("rank_roles_one_row", sql`${table.one}`)],
+);
+
 export type Change = { before: unknown; after: unknown };
 
 // One row per panel save (GLOSSARY.md, Change log), written in the save's
@@ -62,6 +77,6 @@ export const changeLog = bot.table("change_log", {
 	forumUserId: integer("forum_user_id").notNull(),
 	forumUsername: text("forum_username").notNull(),
 	at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-	action: text().$type<"immune_roles">().notNull(),
+	action: text().$type<"immune_roles" | "rank_roles">().notNull(),
 	diff: jsonb().$type<Record<string, Change>>().notNull(),
 });

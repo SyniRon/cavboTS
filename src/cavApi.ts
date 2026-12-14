@@ -111,6 +111,14 @@ export const getLoas = (endedSince: Date) =>
 // days before the API's UTC today.
 export const getCurrentLoas = () => get("loas", Loas);
 
+// Every milpacs rank in display order, most senior first. One entry, Tester,
+// is no rank.
+const Ranks = type({
+	ranks: type({ rankShort: "string", rankFull: "string" }).array(),
+});
+
+export const getRanks = () => get("milpacs/ranks", Ranks);
+
 // The uniform image is named for the milpac's ID, as in .../roster_uniforms/0/456.jpg.
 export function profileUrl(milpac: Pick<Milpac, "uniformUrl">) {
 	const id = /\/\d+\/(\d+)\.jpg/.exec(milpac.uniformUrl)?.[1];
