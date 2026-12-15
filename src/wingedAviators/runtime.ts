@@ -121,8 +121,10 @@ function createGameAviators(
 	const moving = new Map<string, boolean>();
 	// Per member, the updates that move the role and still wait their turn.
 	// discord.js's cache already shows their move, so a check that finds one
-	// leaves the decision to it.
+	// waits for it: a hand edit decides by itself, and the bot's own change
+	// runs the waiting check, by its give reason, after it.
 	const queuedMoves = new Map<string, number>();
+	const waiting = new Map<string, string>();
 	function countMove(id: string, by: 1 | -1) {
 		const n = (queuedMoves.get(id) ?? 0) + by;
 		if (n) queuedMoves.set(id, n);
@@ -212,8 +214,10 @@ function createGameAviators(
 	// Makes the role follow the milpac. A read that fails changes nothing,
 	// and a change Discord refuses waits for the next check.
 	async function check(id: string, giveReason: string) {
+		waiting.delete(id);
 		const read = await readMilpac(id);
 		const roles = discord.roles(id);
+		if (queuedMoves.has(id)) waiting.set(id, giveReason);
 		if (read === "unread" || !roles || queuedMoves.has(id)) return;
 		const holds = roles.includes(roleId);
 		const discharged = read === "discharged";
@@ -297,7 +301,11 @@ function createGameAviators(
 			if (moves) countMove(id, 1);
 			return serial(id, async () => {
 				if (moves) countMove(id, -1);
-				if (ownChange(id, held, holds)) return;
+				if (ownChange(id, held, holds)) {
+					const giveReason = waiting.get(id);
+					if (giveReason && (await isAviator(id))) await check(id, giveReason);
+					return;
+				}
 				let aviator = await isAviator(id);
 				if (holds && !aviator) {
 					if (!(await record(id))) return;

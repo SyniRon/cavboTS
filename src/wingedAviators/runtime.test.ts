@@ -328,6 +328,21 @@ describe("winged aviators", () => {
 		}
 	});
 
+	it("a check that waits for the bot's own change runs after it", async (t) => {
+		const sc = await scene(t);
+		sc.milpac("u1", active);
+		await run(sc, "add", "u1");
+		sc.changes();
+		sc.milpac("u1", discharged);
+		const release = sc.holdMilpac("u1");
+		const check = sc.update("u1", [rank], [rank2]);
+		// The update the bot's own grant causes arrives during the milpac read.
+		const own = sc.update("u1", [rank2], [rank2, arma]);
+		release();
+		await Promise.all([check, own]);
+		assert.deepEqual(sc.changes(), [`remove u1 ${arma} ${reasons.discharge}`]);
+	});
+
 	it("a retirement or a failed milpac read leaves the role as it is", async (t) => {
 		for (const position of [retired, "failed"]) {
 			const sc = await scene(t);
