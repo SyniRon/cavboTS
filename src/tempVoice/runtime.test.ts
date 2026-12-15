@@ -911,8 +911,13 @@ describe("an owner", () => {
 		await s.go("ben", "vc1");
 		await s.go("cam", "vc1");
 		const { promise, resolve } = gate();
-		s.before.lookup = () => promise;
+		const looking = gate();
+		s.before.lookup = () => {
+			looking.resolve();
+			return promise;
+		};
 		const first = s.go("ana", null);
+		await looking.promise;
 		const second = s.go("ben", null);
 		resolve();
 		await Promise.all([first, second]);
