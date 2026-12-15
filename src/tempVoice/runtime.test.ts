@@ -527,7 +527,7 @@ describe("the delete delay", () => {
 
 	it("starts in full at each empty, and a join ends it", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.go("ana", "hub1");
 		await s.go("ana", null);
 		await passed(t, 4 * minute);
@@ -541,7 +541,7 @@ describe("the delete delay", () => {
 
 	it("deletes nothing at its end while the guild is unavailable", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.go("ana", "hub1");
 		await s.go("ana", null);
 		s.setAvailable(false);
@@ -555,7 +555,7 @@ describe("the delete delay", () => {
 
 	it("starts in full at a restart, and goes on through a reconnect", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.db
 			.insert(spawnedChannels)
 			.values({ channelId: "vc9", hubId: s.hubs[0]?.id, number: 1 });
