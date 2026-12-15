@@ -102,10 +102,10 @@ function Summary({ report }: { report: MetricsReport }) {
 			s.talkedShare === null ? null : "of joiners who stayed",
 		],
 		[
-			"First reply",
+			"Median first reply",
 			shown(cohort?.medianMs, wait),
-			cohort?.messaged
-				? `median, ${number(cohort.replied)} of ${number(cohort.messaged)} got one`
+			cohort?.replied
+				? `to ${number(cohort.replied)} who joined 5 to 8 weeks ago`
 				: null,
 		],
 	];
@@ -142,8 +142,10 @@ function Sections({ report }: { report: MetricsReport }) {
 	const [sort, setSort] = useState<{ key: Measure; down: boolean }>();
 	const moved = sections.filter(hasMoved);
 	const listed = movedOnly ? moved : sections;
+	// An unknown figure is last in either direction.
 	const value = (row: Row) =>
-		(sort && row[sort.key].value) ?? Number.NEGATIVE_INFINITY;
+		(sort && row[sort.key].value) ??
+		(sort?.down ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
 	const rows = sort
 		? listed.toSorted((a, b) =>
 				// Equal first, since two unknown values subtract to NaN.

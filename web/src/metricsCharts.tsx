@@ -1,4 +1,4 @@
-import { Tooltip } from "@mantine/core";
+import { Tooltip, VisuallyHidden } from "@mantine/core";
 import { type PointerEvent, type ReactNode, useState } from "react";
 import { monthYear } from "./console.tsx";
 
@@ -189,53 +189,62 @@ export function Trend({
 	);
 }
 
-// Average people in voice for each hour of the week, from Monday 0000z.
+const hours = Array.from({ length: 24 }, (_, hour) => hour);
+
+// Average people in voice for each hour of the week, from Monday 0000z. A
+// table, so a screen reader reads the figures the shades stand for.
 export function VoiceByHour({ slots }: { slots: (number | null)[] }) {
-	const left = 34;
-	const width = (400 - left) / 24;
 	const peak = Math.max(0, ...slots.map((v) => v ?? 0));
 	return (
-		<svg
-			className="mx-chart"
-			viewBox="0 0 400 119"
-			role="img"
-			aria-label="Average people in voice by weekday and hour, in Zulu"
-		>
-			{days.map((day, i) => (
-				<text key={day} x={left - 5} y={i * 15 + 10} textAnchor="end">
-					{day}
-				</text>
-			))}
-			{slots.map((value, slot) => (
-				<rect
-					// biome-ignore lint/suspicious/noArrayIndexKey: a slot is its index.
-					key={slot}
-					className={value === null ? "mx-none" : "mx-heat"}
-					x={left + (slot % 24) * width}
-					y={Math.floor(slot / 24) * 15}
-					width={width - 2}
-					height="13"
-					rx="2"
-					fillOpacity={
-						value === null ? undefined : 0.08 + 0.92 * (peak ? value / peak : 0)
-					}
-					data-tip={
-						value === null
-							? `No data yet, ${slotLabel(slot)}`
-							: `${number(value)} in voice, ${slotLabel(slot)}`
-					}
-				/>
-			))}
-			{[0, 6, 12, 18, 23].map((hour) => (
-				<text
-					key={hour}
-					x={left + (hour + 0.5) * width}
-					y="116"
-					textAnchor="middle"
-				>
-					{pad(hour)}z
-				</text>
-			))}
-		</svg>
+		<table className="mx-voice">
+			<tbody>
+				{days.map((day, d) => (
+					<tr key={day}>
+						<th scope="row">{day}</th>
+						{hours.map((hour) => {
+							const slot = d * 24 + hour;
+							const value = slots[slot] ?? null;
+							const shade = peak ? (value ?? 0) / peak : 0;
+							return (
+								<td
+									key={hour}
+									className={value === null ? "mx-none" : undefined}
+									style={
+										value === null
+											? undefined
+											: {
+													background: `rgb(235 199 41 / ${(0.08 + 0.92 * shade).toFixed(2)})`,
+												}
+									}
+									data-tip={
+										value === null
+											? `No data yet, ${slotLabel(slot)}`
+											: `${number(value)} in voice, ${slotLabel(slot)}`
+									}
+								>
+									<VisuallyHidden>
+										{value === null ? "no data yet" : number(value)}
+									</VisuallyHidden>
+								</td>
+							);
+						})}
+					</tr>
+				))}
+			</tbody>
+			<tfoot>
+				<tr>
+					<td />
+					{hours.map((hour) => (
+						<th key={hour} scope="col">
+							{hour % 6 === 0 || hour === 23 ? (
+								<span>{pad(hour)}z</span>
+							) : (
+								<VisuallyHidden>{pad(hour)}z</VisuallyHidden>
+							)}
+						</th>
+					))}
+				</tr>
+			</tfoot>
+		</table>
 	);
 }

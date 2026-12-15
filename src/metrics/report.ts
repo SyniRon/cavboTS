@@ -41,7 +41,7 @@ export function reportWeeks(now: number) {
 	return {
 		at,
 		trend: { from: at(1 - trendWeeks), to: at(1) },
-		// Who joined 5 to 8 weeks ago, so 30 days have passed for each.
+		// Who joined 5 to 8 weeks ago, so about 30 days have passed for each.
 		cohort: { from: at(-7), to: at(-3) },
 	};
 }
@@ -194,15 +194,12 @@ export function buildReport({
 	function month(back: number) {
 		const today = new Date(now);
 		const start = (offset: number) =>
-			Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back + offset);
+			utcDay(
+				Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back + offset),
+			);
 		const [before, from, to] = [start(-1), start(0), start(1)];
-		const [dayBefore, dayFrom, dayTo] = [before, from, to].map(utcDay) as [
-			number,
-			number,
-			number,
-		];
 		const returned = active.filter(({ userId }) => {
-			const days = daysIn(userId, dayFrom, dayTo);
+			const days = daysIn(userId, from, to);
 			if (!days.length) return false;
 			const first = Math.min(...days);
 			return (
@@ -212,17 +209,17 @@ export function buildReport({
 		});
 		const wentQuiet = active.filter(
 			({ userId }) =>
-				isActive(userId, dayBefore, dayFrom) &&
-				!isActive(userId, dayFrom, dayTo),
+				isActive(userId, before, from) && !isActive(userId, from, to),
 		);
 		return {
-			month: isoDay(from).slice(0, 7),
+			month: isoDay(from * dayMs).slice(0, 7),
 			joined: known(
-				[...joins.keys()].filter((id) => joinedIn(id, from, to)).length,
-				from,
+				[...joins.keys()].filter((id) => joinedIn(id, from * dayMs, to * dayMs))
+					.length,
+				from * dayMs,
 			),
-			returned: known(returned.length, from - quietDays * dayMs),
-			wentQuiet: known(wentQuiet.length, before),
+			returned: known(returned.length, (from - quietDays) * dayMs),
+			wentQuiet: known(wentQuiet.length, before * dayMs),
 		};
 	}
 
