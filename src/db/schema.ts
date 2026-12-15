@@ -235,6 +235,8 @@ export const spawnedChannels = bot.table("spawned_channels", {
 	channelId: text("channel_id").primaryKey(),
 	hubId: integer("hub_id").references(() => hubs.id, { onDelete: "set null" }),
 	number: integer().notNull(),
+	// Null for a channel with no owner.
+	ownerId: text("owner_id"),
 });
 
 // Discord activity for the Metrics page (GLOSSARY.md): IDs and times only,

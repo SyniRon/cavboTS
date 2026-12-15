@@ -1,0 +1,121 @@
+import {
+	type ButtonInteraction,
+	type ChatInputCommandInteraction,
+	channelMention,
+	escapeMarkdown,
+	MessageFlags,
+	SlashCommandBuilder,
+	TimestampStyles,
+	time,
+	userMention,
+} from "discord.js";
+import { log } from "../log.ts";
+import { tempVoice } from "../tempVoice/discord.ts";
+import { failureWords } from "../tempVoice/hubs.ts";
+import { knockPrefix, suggestionId } from "../tempVoice/names.ts";
+import type { RenameRefusal, TempVoice } from "../tempVoice/runtime.ts";
+import type { Command } from "./types.ts";
+
+// The owner of a spawned channel, or a moderator, renames it (GLOSSARY.md,
+// Owner), by command or with a name button on its ownership notice.
+
+const nameLimit = 100;
+
+export const emptyName = "`name` must not be empty";
+export const longName = "`name` must be at most";
+export const noVoice = "Join the voice channel you want to rename";
+export const notSpawned =
+	"Only channels created by joining a hub can be renamed";
+export const notAllowed = "Renaming isn't turned on for this hub";
+export const askOwner = "Only the owner can rename this channel";
+export const ownerless = "This channel has no owner, so it cannot be renamed";
+export const channelGone = "This channel no longer exists";
+export const renamedTwice =
+	"This channel was renamed twice in the last ten minutes";
+export const renameFailed = "Could not rename the channel";
+export const renamed = "Renamed to";
+
+type Renamer = Pick<TempVoice, "rename">;
+
+function refusalText(refusal: RenameRefusal) {
+	switch (refusal.refused) {
+		case "no_voice":
+			return `❌ ${noVoice}, then run /voice-rename again.`;
+		case "not_spawned":
+			return `❌ ${notSpawned}. ${channelMention(refusal.channelId)} is not one.`;
+		case "not_allowed":
+			return `❌ ${notAllowed}.`;
+		case "not_owner":
+			return refusal.ownerId
+				? `❌ ${askOwner}. Ask ${userMention(refusal.ownerId)}.`
+				: `❌ ${ownerless}.`;
+		case "gone":
+			return `❌ ${channelGone}.`;
+		case "rate_limited":
+			return `❌ ${renamedTwice}. Try again ${time(refusal.until, TimestampStyles.RelativeTime)}.`;
+		case "discord":
+			return `❌ ${renameFailed}: ${failureWords[refusal.cause]}.`;
+	}
+}
+
+const resultText = (result: Awaited<ReturnType<Renamer["rename"]>>) =>
+	"renamed" in result
+		? `✅ ${renamed} **${escapeMarkdown(result.renamed)}**.`
+		: refusalText(result);
+
+export async function runVoiceRename(
+	interaction: ChatInputCommandInteraction,
+	voice: Renamer,
+) {
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	const typed = interaction.options.getString("name", true).trim();
+	const knock = interaction.options.getBoolean("knock-channel") ?? false;
+	// The option gives every name one 🚦, so the ones typed go. A keyboard may
+	// send U+FE0F after the emoji.
+	const name = knock ? typed.replace(/^(?:\s|🚦️?)+/u, "") : typed;
+	if (!name) return interaction.editReply(`❌ ${emptyName}.`);
+	const prefix = knock ? knockPrefix : "";
+	const limit = nameLimit - [...prefix].length;
+	if ([...name].length > limit)
+		return interaction.editReply(
+			`❌ ${longName} ${limit} characters${knock ? " for a knock channel" : ""}.`,
+		);
+	return interaction.editReply(
+		resultText(await voice.rename(interaction.user, prefix + name)),
+	);
+}
+
+// Answers a press on an ownership notice's name button with a private reply.
+export async function renameToSuggestion(
+	interaction: ButtonInteraction,
+	voice: Renamer,
+) {
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	const [, channelId, name = ""] =
+		suggestionId.exec(interaction.customId) ?? [];
+	try {
+		const result = await voice.rename(interaction.user, name, channelId);
+		return interaction.editReply(resultText(result));
+	} catch (err) {
+		log.error("rename_button_failed", { channel_id: channelId, err });
+		return interaction.editReply(`❌ ${renameFailed}. Try again in a moment.`);
+	}
+}
+
+export default {
+	data: new SlashCommandBuilder()
+		.setName("voice-rename")
+		.setDescription("Rename the voice channel you are in")
+		.addStringOption((option) =>
+			option
+				.setName("name")
+				.setDescription("The new channel name")
+				.setRequired(true),
+		)
+		.addBooleanOption((option) =>
+			option
+				.setName("knock-channel")
+				.setDescription("Make this a knock channel: the name starts with 🚦"),
+		),
+	execute: (interaction) => runVoiceRename(interaction, tempVoice),
+} satisfies Command;

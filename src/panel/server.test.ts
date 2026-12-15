@@ -22,7 +22,7 @@ import {
 	startReport,
 } from "../foxhole/store.ts";
 import { log } from "../log.ts";
-import { readRankLadder } from "../rankLadder.ts";
+import { type LadderRoles, readRankLadder } from "../rankLadder.ts";
 import { immuneRoles, readRoleSet } from "../roleSet.ts";
 import { createHubs, type HubChannel } from "../tempVoice/hubs.ts";
 import type { ForumUser } from "./auth.ts";
@@ -220,6 +220,8 @@ async function scene(
 	const forum = fakeForum();
 	const clock = { now: 0 };
 	const foxhole = fakeFoxhole();
+	// Each ladder the spawned channels were given.
+	const applied: LadderRoles[] = [];
 	const server = createServer(
 		panelHandler({
 			config,
@@ -237,6 +239,11 @@ async function scene(
 				roster: async () => "failed",
 			},
 			hubs: fakeHubs(db),
+			voice: {
+				applyRankRoles: async (ladder) => {
+					applied.push(ladder.roles);
+				},
+			},
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
@@ -302,7 +309,7 @@ async function scene(
 		};
 		return { go, save, signIn };
 	};
-	return { db, forum, clock, browser, origin, fx: foxhole.f };
+	return { db, forum, clock, browser, origin, applied, fx: foxhole.f };
 }
 
 describe("the panel", () => {
@@ -469,7 +476,7 @@ describe("the panel", () => {
 	});
 
 	it("saves the rank roles once the admin confirms the members it drops", async (t) => {
-		const { browser } = await scene(t);
+		const { browser, applied } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
 		const put = (json: object) =>
@@ -484,9 +491,12 @@ describe("the panel", () => {
 		assert.deepEqual((await put(clearSgt)).json(), {
 			dropped: 2,
 		});
+		const sgt = { ranks: { SGT: "10" }, discharged: null };
+		assert.deepEqual(applied, [sgt]);
 		assert.deepEqual((await put({ ...clearSgt, confirmed: 2 })).json(), {
 			saved: 2,
 		});
+		assert.deepEqual(applied, [sgt, { ranks: {}, discharged: null }]);
 
 		const { rankRoles, holders } = (await b.go("/api/settings")).json();
 		assert.deepEqual(holders, { "10": 2, "11": 2 });

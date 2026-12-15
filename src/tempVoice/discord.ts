@@ -1,8 +1,16 @@
-import { ChannelType, type Guild, Routes, Status } from "discord.js";
+import {
+	ChannelType,
+	type Guild,
+	type MessageCreateOptions,
+	Routes,
+	Status,
+} from "discord.js";
+import { getMilpacByDiscordId } from "../cavApi.ts";
 import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
 import { createHubs, type HubChannel } from "./hubs.ts";
+import { suggestionRow } from "./names.ts";
 import { createTempVoice } from "./runtime.ts";
 
 const available = () => {
@@ -23,32 +31,56 @@ function overwrites(guild: Guild, channelId: string) {
 	return [...channel.permissionOverwrites.cache.values()];
 }
 
-export const tempVoice = createTempVoice(db, {
-	guild: available,
-	create: async ({ parentId, permissionsFrom, ...channel }) => {
-		const guild = required();
-		const created = await guild.channels.create({
-			...channel,
-			type: ChannelType.GuildVoice,
-			parent: parentId,
-			permissionOverwrites: permissionsFrom
-				? overwrites(guild, permissionsFrom)
-				: undefined,
-		});
-		return created.id;
+// Posts in a channel's text chat. The client pings nobody unless the message
+// allows a mention.
+async function post(channelId: string, message: MessageCreateOptions) {
+	const channel = required().channels.cache.get(channelId);
+	if (!channel?.isSendable())
+		throw new Error(`channel ${channelId} takes no messages`);
+	await channel.send(message);
+}
+
+export const tempVoice = createTempVoice(
+	db,
+	{
+		guild: available,
+		create: async ({ parentId, permissionsFrom, ...channel }) => {
+			const guild = required();
+			const created = await guild.channels.create({
+				...channel,
+				type: ChannelType.GuildVoice,
+				parent: parentId,
+				permissionOverwrites: permissionsFrom
+					? overwrites(guild, permissionsFrom)
+					: undefined,
+			});
+			return created.id;
+		},
+		move: (memberId, channelId) =>
+			client.rest.patch(Routes.guildMember(env.guildId, memberId), {
+				body: { channel_id: channelId },
+			}),
+		rename: async (channelId, name, reason) =>
+			required().channels.edit(channelId, { name, reason }),
+		delete: (channelId, reason) =>
+			required().channels.delete(channelId, reason),
+		tell: (channelId, memberId, content) =>
+			post(channelId, { content, allowedMentions: { users: [memberId] } }),
+		announce: (channelId, content, suggestions) =>
+			post(channelId, {
+				content,
+				components: suggestions.length
+					? [suggestionRow(channelId, suggestions)]
+					: [],
+			}),
 	},
-	move: (memberId, channelId) =>
-		client.rest.patch(Routes.guildMember(env.guildId, memberId), {
-			body: { channel_id: channelId },
-		}),
-	delete: (channelId, reason) => required().channels.delete(channelId, reason),
-	tell: async (channelId, memberId, content) => {
-		const channel = required().channels.cache.get(channelId);
-		if (!channel?.isSendable())
-			throw new Error(`channel ${channelId} takes no messages`);
-		await channel.send({ content, allowedMentions: { users: [memberId] } });
+	async (memberId) => {
+		const milpac = await getMilpacByDiscordId(memberId);
+		return typeof milpac === "string"
+			? []
+			: [milpac.primary, ...milpac.secondaries].map((p) => p.positionTitle);
 	},
-});
+);
 
 const typeOf = (type: ChannelType): HubChannel["type"] =>
 	type === ChannelType.GuildVoice
