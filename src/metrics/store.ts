@@ -19,6 +19,7 @@ import {
 	metricWeeks,
 } from "../db/schema.ts";
 import type { Presence, Section } from "./core.ts";
+import { type ReportRows, reportWeeks } from "./report.ts";
 
 // Records the start of collection once, and answers the state.
 export async function startMetrics(db: Database, at: Date) {
@@ -177,4 +178,115 @@ export function rollUpWeeks(
 				${weekTotals(from, to, sections)}`,
 		);
 	});
+}
+
+const utcDayOf = (at: SQL) =>
+	sql`((${at}) at time zone 'UTC')::date - date '1970-01-01'`;
+
+// The days on which each member sent a message or was in voice, over every
+// row kept. An open session runs to `now`.
+const activeDays = (now: string) => sql`(
+	select user_id, jsonb_agg(day) as days
+	from (
+		select user_id, ${utcDayOf(sql`sent_at`)} as day from ${metricMessages}
+		union
+		select user_id, generate_series(
+			${utcDayOf(sql`started_at`)},
+			${utcDayOf(sql`coalesce(ended_at, ${now}::timestamptz) - interval '1 microsecond'`)}
+		)
+		from ${metricVoiceSessions}
+	) as active
+	group by user_id
+) as a`;
+
+// Seconds in voice in each hour of [from, to), both on the hour.
+const voiceHours = (from: string, to: string) => sql`(
+	select extract(epoch from hour)::integer / 3600 as hour,
+		sum(extract(epoch from least(stop, hour + interval '1 hour') - greatest(start, hour)))::float8 as seconds
+	from (
+		select greatest(started_at, ${from}::timestamptz) as start,
+			least(ended_at, ${to}::timestamptz) as stop
+		from ${metricVoiceSessions}
+		where started_at < ${to}::timestamptz
+			and (ended_at is null or ended_at > ${from}::timestamptz)
+	) as s,
+	generate_series(
+		date_trunc('hour', start, 'UTC'),
+		stop - interval '1 microsecond',
+		interval '1 hour'
+	) as hour
+	group by hour
+) as v`;
+
+// How long who first joined in [from, to) waited for a reply: from their
+// first message to the first later one by someone else that replies to or
+// mentions them.
+const firstReplies = (from: string, to: string) => sql`(
+	with joiners as (
+		select user_id, min(at) as joined_at from ${metricMemberEvents}
+		where kind = 'join'
+		group by user_id
+		having min(at) >= ${from}::timestamptz and min(at) < ${to}::timestamptz
+	),
+	firsts as (
+		select user_id, min(sent_at) as sent_at
+		from joiners join ${metricMessages} using (user_id)
+		where sent_at >= joined_at
+		group by user_id
+	),
+	replies as (
+		select f.user_id, min(m.sent_at) - min(f.sent_at) as wait
+		from ${metricMessages} m
+		cross join unnest(m.addressed_ids) as addressed(user_id)
+		join firsts f on f.user_id = addressed.user_id
+		where m.user_id <> f.user_id and m.sent_at > f.sent_at
+		group by f.user_id
+	)
+	select count(*)::integer as messaged, count(wait)::integer as replied,
+		extract(epoch from percentile_cont(0.5) within group (order by wait))::float8 * 1000 as median_ms
+	from firsts left join replies using (user_id)
+) as r`;
+
+// Everything the Metrics page's report is built from. The raw rows reach back
+// as far as the prune keeps them.
+export async function readReportRows(
+	db: Database,
+	now: number,
+): Promise<ReportRows> {
+	const iso = (at: number) => new Date(at).toISOString();
+	const { trend, cohort } = reportWeeks(now);
+	const [states, weeks, active, events, voice, [replies]] = await Promise.all([
+		db.select().from(metricState),
+		db
+			.select()
+			.from(metricWeeks)
+			.where(
+				and(
+					gte(metricWeeks.week, iso(trend.from).slice(0, 10)),
+					lt(metricWeeks.week, iso(trend.to).slice(0, 10)),
+				),
+			),
+		db
+			.select({
+				userId: sql<string>`a.user_id`,
+				days: sql<number[]>`a.days`,
+			})
+			.from(activeDays(iso(now))),
+		db.select().from(metricMemberEvents),
+		db
+			.select({
+				hour: sql<number>`v.hour`,
+				seconds: sql<number>`v.seconds`,
+			})
+			.from(voiceHours(iso(trend.from), iso(trend.to))),
+		db
+			.select({
+				messaged: sql<number>`r.messaged`,
+				replied: sql<number>`r.replied`,
+				medianMs: sql<number | null>`r.median_ms`,
+			})
+			.from(firstReplies(iso(cohort.from), iso(cohort.to))),
+	]);
+	if (!replies) throw new Error("the first replies query answered no row");
+	return { state: states[0], weeks, active, events, voice, replies };
 }

@@ -9,12 +9,14 @@ import {
 import {
 	foxholeQuery,
 	frameQuery,
+	metricsQuery,
 	queryClient,
 	sessionQuery,
 	settingsQuery,
 } from "./api.ts";
 import { Console } from "./console.tsx";
 import { Foxhole } from "./foxhole.tsx";
+import { Metrics } from "./metrics.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
 import { NoAccess, NotFound, PanelErrorView } from "./status.tsx";
@@ -72,10 +74,22 @@ const foxholeRoute = createRoute({
 	component: Foxhole,
 });
 
+const metricsRoute = createRoute({
+	getParentRoute: () => sessionRoute,
+	path: "/metrics",
+	loader: ({ context }) => context.queryClient.fetchQuery(metricsQuery),
+	component: Metrics,
+});
+
 export const router = createRouter({
 	routeTree: rootRoute.addChildren([
 		signinRoute,
-		sessionRoute.addChildren([landingRoute, settingsRoute, foxholeRoute]),
+		sessionRoute.addChildren([
+			landingRoute,
+			settingsRoute,
+			foxholeRoute,
+			metricsRoute,
+		]),
 	]),
 	context: { queryClient },
 	defaultErrorComponent: PanelErrorView,

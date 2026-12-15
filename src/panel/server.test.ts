@@ -195,6 +195,7 @@ async function scene(
 			db,
 			roles: () => roles,
 			members: () => [["10"], ["10", "11"], ["11"]],
+			sections: () => [],
 			foxhole: {
 				runtime: {
 					...createFoxholeRuntime(db, foxhole.discord),
@@ -326,7 +327,7 @@ describe("the panel", () => {
 		assert.equal((await b.go("/api/session")).status, 401);
 	});
 
-	it("lets only panel admins read the settings or save them", async (t) => {
+	it("lets only panel admins read the settings and the metrics, or save", async (t) => {
 		const { browser, db } = await scene(t);
 		const b = browser();
 		await b.signIn(member);
@@ -336,6 +337,7 @@ describe("the panel", () => {
 			foxholeManager: false,
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
+		assert.equal((await b.go("/api/metrics")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
 		const rankSave = await b.go("/api/rank-roles", {
 			method: "PUT",

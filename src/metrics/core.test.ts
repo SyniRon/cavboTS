@@ -23,13 +23,14 @@ describe("sections", () => {
 		{ id: "rtc", name: "RTC - Leads/Seniors/HQ" },
 		{ id: "game", name: "Squad" },
 	];
-	for (const [what, name, roleIds] of [
-		["a company takes the role named as it", "▬ A/1-7 ▬", ["company"]],
+	for (const [what, category, roleIds, name = category] of [
+		["a company takes the role named as it", "▬ A/1-7 ▬", ["company"], "A/1-7"],
 		["a company with no role counts its channels", "B/1-7", []],
 		[
 			"a department takes every role with its code",
 			"▬ S1 Department ▬",
 			["s1", "s1-hq"],
+			"S1 Department",
 		],
 		[
 			"a department goes by its code, not its name",
@@ -41,16 +42,35 @@ describe("sections", () => {
 			"Squad",
 			[],
 		],
-	] as const)
+	] as [string, string, string[], string?][])
 		it(what, () => {
 			const channels = [
-				channel("cat", GuildCategory, null, name),
+				channel("cat", GuildCategory, null, category),
 				channel("text", GuildText, "cat"),
 			];
 			assert.deepEqual(sections(fakeGuild({ channels, roles })), [
-				{ categoryId: "cat", roleIds: [...roleIds] },
+				{ categoryId: "cat", name, roleIds },
 			]);
 		});
+
+	it("follows Discord's category order, by position then age", () => {
+		const category = (id: string, rawPosition: number) => ({
+			...channel(id, GuildCategory),
+			rawPosition,
+		});
+		const channels = [
+			category("1000", 1),
+			category("999", 1),
+			category("2000", 0),
+			...["1000", "999", "2000"].map((id) =>
+				channel(`text-${id}`, GuildText, id),
+			),
+		];
+		assert.deepEqual(
+			sections(fakeGuild({ channels })).map((s) => s.categoryId),
+			["2000", "999", "1000"],
+		);
+	});
 
 	it("leaves out a category with no channel", () => {
 		const channels = [

@@ -14,18 +14,27 @@ import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
 import { createMetrics, type HistoryThread, historyPage } from "./collector.ts";
+import { sections } from "./core.ts";
 
 const page = (before?: string) => ({
 	query: makeURLSearchParams({ limit: historyPage, before }),
 });
 
+const readGuild = () => {
+	const guild = client.guilds.cache.get(env.guildId);
+	return guild?.available ? guild : undefined;
+};
+
+// The Metrics page's sections, or undefined while the guild is unavailable.
+export const readSections = () => {
+	const guild = readGuild();
+	return guild && sections(guild);
+};
+
 // The REST reads skip discord.js's managers, which would cache every message
 // and thread of the history.
 export const metrics = createMetrics(db, {
-	guild: () => {
-		const guild = client.guilds.cache.get(env.guildId);
-		return guild?.available ? guild : undefined;
-	},
+	guild: readGuild,
 	messages: async (channelId, before) =>
 		(await client.rest.get(
 			Routes.channelMessages(channelId),

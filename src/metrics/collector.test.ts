@@ -59,7 +59,8 @@ type History = {
 };
 
 // The collector over a fake Discord at `now`. passed() waits for a pass of
-// the hourly job to end, and the next one never starts.
+// the hourly job to end, and answers how long the job then sleeps. The next
+// pass never starts.
 async function scene(
 	t: TestContext,
 	{
@@ -81,7 +82,7 @@ async function scene(
 			lines.push([level, msg, fields?.channel_id].filter(Boolean).join(" ")),
 		);
 	const reads: string[] = [];
-	const pass = Promise.withResolvers<void>();
+	const pass = Promise.withResolvers<number>();
 	const discord: MetricsDiscord = {
 		guild: () => guild,
 		async messages(id, before) {
@@ -103,8 +104,8 @@ async function scene(
 				has_more: all.length > historyPage,
 			};
 		},
-		sleep: () => {
-			pass.resolve();
+		sleep: (ms) => {
+			pass.resolve(ms);
 			return new Promise<void>(() => {});
 		},
 	};
@@ -362,7 +363,7 @@ describe("backfill", () => {
 	});
 });
 
-it("rolls up the complete weeks that still have all their rows", async (t) => {
+it("rolls up the complete weeks that still have all their rows, then again just past the hour", async (t) => {
 	const { db, metrics, passed } = await scene(t);
 	await db
 		.insert(metricState)
@@ -386,7 +387,8 @@ it("rolls up the complete weeks that still have all their rows", async (t) => {
 			channel_id: "loose",
 		});
 	await metrics.guildAvailable();
-	await passed();
+	// The next pass is a second past the hour, from 1530z.
+	assert.equal(await passed(), 30 * 60_000 + 1000);
 
 	const weeks = await db
 		.select()

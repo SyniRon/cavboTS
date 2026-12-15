@@ -70,6 +70,15 @@ export function Console({ children }: { children: ReactNode }) {
 							active={pathname === "/foxhole"}
 							onClick={close}
 						/>
+						{user.admin && (
+							<NavLink
+								component={Link}
+								to="/metrics"
+								label="Metrics"
+								active={pathname === "/metrics"}
+								onClick={close}
+							/>
+						)}
 					</nav>
 				)}
 				<div className="rail-grow" />
@@ -149,9 +158,12 @@ export const reasons = {
 
 const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
+export const monthYear = (at: Date) =>
+	`${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+
 // A time as the regiment writes it, in Zulu (GLOSSARY.md).
 export const zulu = (at: Date) =>
-	`${at.getUTCDate()} ${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
+	`${at.getUTCDate()} ${monthYear(at)} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
 
 export const Dot = ({ colour }: { colour: string | null | undefined }) => (
 	<ColorSwatch
