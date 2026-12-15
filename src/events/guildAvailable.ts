@@ -5,6 +5,7 @@ import { log } from "../log.ts";
 import { memberList } from "../memberList.ts";
 import { metrics } from "../metrics/discord.ts";
 import { missingRoles, readRankLadder } from "../rankLadder.ts";
+import { tempVoice } from "../tempVoice/discord.ts";
 import type { Event } from "./types.ts";
 
 // Catches a rank role or Discharged role deleted while the bot was down,
@@ -28,5 +29,6 @@ export default {
 			memberList.guildAvailable(guild),
 			checkRankRoles(guild),
 			metrics.guildAvailable(),
+			guild.id === env.guildId && tempVoice.guildAvailable(),
 		]),
 } satisfies Event;

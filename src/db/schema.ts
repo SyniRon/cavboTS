@@ -175,6 +175,48 @@ export const wingedAviators = bot.table(
 	(table) => [primaryKey({ columns: [table.roleId, table.memberId] })],
 );
 
+// The hubs (GLOSSARY.md) and the settings each one gives the channels it
+// spawns. A hub's category is its channel's in Discord, so it is not stored.
+export const hubs = bot.table(
+	"hubs",
+	{
+		id: integer().primaryKey().generatedAlwaysAsIdentity(),
+		// Each save adds one, and names the version its form loaded at.
+		version: integer().notNull().default(1),
+		channelId: text("channel_id").notNull().unique(),
+		baseString: text("base_string").notNull(),
+		permissionSource: text("permission_source")
+			.$type<"category" | "hub_channel">()
+			.notNull()
+			.default("category"),
+		moderatorRoleIds: text("moderator_role_ids")
+			.array()
+			.notNull()
+			.default(sql`'{}'`),
+		// 0 is no limit.
+		userLimit: integer("user_limit").notNull().default(0),
+		bitrate: integer().notNull().default(64000),
+		deleteDelayMinutes: integer("delete_delay_minutes").notNull().default(0),
+		enabled: boolean().notNull().default(true),
+		renamingAllowed: boolean("renaming_allowed").notNull().default(true),
+		lockingAllowed: boolean("locking_allowed").notNull().default(false),
+	},
+	(table) => [
+		check(
+			"hubs_permission_source",
+			sql`${table.permissionSource} in ('category', 'hub_channel')`,
+		),
+	],
+);
+
+// One row per spawned channel (GLOSSARY.md), deleted with the channel. It
+// outlives its hub's row, and then names no hub.
+export const spawnedChannels = bot.table("spawned_channels", {
+	channelId: text("channel_id").primaryKey(),
+	hubId: integer("hub_id").references(() => hubs.id, { onDelete: "set null" }),
+	number: integer().notNull(),
+});
+
 // Discord activity for the Metrics page (GLOSSARY.md): IDs and times only,
 // never message text. The rows last 180 days, and metric_weeks forever. An
 // empty category_id is none, and in metric_weeks the whole server.

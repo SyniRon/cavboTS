@@ -16,6 +16,7 @@ import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
 import { hearMetrics, metrics, readSections } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
+import { tempVoice } from "./tempVoice/discord.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
 function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
@@ -70,8 +71,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	});
 }
 
-// A database that cannot be reached or migrated stops the bot before login.
+// A database that cannot be reached, migrated or read stops the bot before login.
 await migrateDatabase();
+await tempVoice.loadHubs();
 if (env.panel)
 	panel = await startPanel({
 		config: env.panel,
