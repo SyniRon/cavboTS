@@ -30,6 +30,7 @@ import {
 } from "../rankLadder.ts";
 import { immuneRoles, saveRoleSet } from "../roleSet.ts";
 import type { Hubs } from "../tempVoice/hubs.ts";
+import type { TempVoice } from "../tempVoice/runtime.ts";
 import {
 	cookieOptions,
 	createSessions,
@@ -68,6 +69,8 @@ export type PanelDeps = {
 	sections: () => Section[] | undefined;
 	foxhole: FoxholeDeps;
 	hubs: Hubs;
+	// The spawned channels, whose owners follow the rank roles.
+	voice: Pick<TempVoice, "applyRankRoles">;
 	version: string;
 	fetch?: typeof fetch;
 	now?: () => number;
@@ -345,6 +348,9 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					}
 					if ("dropped" in result)
 						return c.json({ dropped: result.dropped }, 200);
+					const { ladder } = await readRankLadder(db);
+					// The new owners stand at once, and their notices follow.
+					void deps.voice.applyRankRoles(ladder);
 					log.info("panel_rank_roles_saved", {
 						version: result.saved,
 						username: by.forumUsername,

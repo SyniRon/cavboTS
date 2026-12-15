@@ -93,9 +93,10 @@ export function rankLadder(roles: LadderRoles) {
 	const discharged = (roleIds: readonly string[]) =>
 		roles.discharged !== null && roleIds.includes(roles.discharged);
 
-	// The most senior rank whose rank role the member holds, discharged or not.
-	const rank = (roleIds: readonly string[]) =>
-		ranks.find((r) => {
+	// The place on the ladder of the most senior rank whose rank role the member
+	// holds, discharged or not. 0 is the top, and -1 is no rank.
+	const place = (roleIds: readonly string[]) =>
+		ranks.findIndex((r) => {
 			const id = roles.ranks[r];
 			return id !== undefined && roleIds.includes(id);
 		});
@@ -104,11 +105,12 @@ export function rankLadder(roles: LadderRoles) {
 		roles,
 		// The rank whose rank role this is.
 		rankOf: (roleId: string) => ranks.find((r) => roles.ranks[r] === roleId),
-		rank,
+		place,
+		rank: (roleIds: readonly string[]) => ranks[place(roleIds)],
 		discharged,
 		// Holds a rank role and not the Discharged role.
 		cavMember: (roleIds: readonly string[]) =>
-			!discharged(roleIds) && rank(roleIds) !== undefined,
+			!discharged(roleIds) && place(roleIds) >= 0,
 	};
 }
 

@@ -7,14 +7,26 @@ import {
 	RESTJSONErrorCodes,
 	userMention,
 } from "discord.js";
-import { hubs, spawnedChannels } from "../db/schema.ts";
+import { eq, sql } from "drizzle-orm";
+import {
+	hubs,
+	moderatorRoles,
+	rankRoles,
+	spawnedChannels,
+} from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
+import { type LadderRoles, rankLadder } from "../rankLadder.ts";
 import {
+	buttonHint,
 	categoryFull,
 	channelName,
 	createTempVoice,
+	noOwner,
 	notCreated,
+	nowOwns,
+	owns,
+	renameHint,
 	reported,
 	type VoiceDiscord,
 } from "./runtime.ts";
@@ -51,6 +63,11 @@ const categoryCap = () =>
 		parent_id: { _errors: [{ code: "CHANNEL_PARENT_MAX_CHANNELS" }] },
 	});
 
+const ladder: LadderRoles = {
+	ranks: { GEN: "gen", SGT: "sgt", PVT: "pvt" },
+	discharged: "discharged",
+};
+
 type HubFields = Partial<typeof hubs.$inferInsert>;
 
 // The runtime over a guild that behaves as discord.js's: each change reaches
@@ -73,48 +90,97 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 			})),
 		)
 		.returning();
-	const channels = new Map<string, { parentId: string | null }>(
-		stored.map((hub) => [hub.channelId, { parentId: "category" }]),
+	await db.insert(rankRoles).values({
+		ranks: ladder.ranks,
+		dischargedRoleId: ladder.discharged,
+		version: 1,
+	});
+	const channels = new Map<string, { name: string; parentId: string | null }>(
+		stored.map((hub) => [
+			hub.channelId,
+			{ name: "Join", parentId: "category" },
+		]),
 	);
+	channels.set("category", { name: "A/3-7", parentId: null });
+	// The roles each member holds.
+	const roles: Record<string, string[]> = {};
+	const billets: Record<string, string[]> = {};
+	// Each ownership notice, after its channel's ID.
+	const notices: string[] = [];
+	const offered: (readonly string[])[] = [];
 	const voice = new Map<string, { channelId: string | null }>();
 	const created: Parameters<VoiceDiscord["create"]>[0][] = [];
 	const told: string[] = [];
 	const before: {
-		[Call in "create" | "move" | "moveAnswer" | "delete"]?: () => unknown;
+		[Call in
+			| "create"
+			| "move"
+			| "moveAnswer"
+			| "rename"
+			| "delete"
+			| "lookup"]?: () => unknown;
 	} = {};
 	const lateMoves: (() => unknown)[] = [];
 	let available = true;
 
 	const start = async () => {
-		const runtime = createTempVoice(db, {
-			guild: () =>
-				available
-					? { channels: { cache: channels }, voiceStates: { cache: voice } }
-					: undefined,
-			async create(channel) {
-				await before.create?.();
-				created.push(channel);
-				const id = `vc${created.length}`;
-				channels.set(id, { parentId: channel.parentId });
-				return id;
+		const runtime = createTempVoice(
+			db,
+			{
+				guild: () =>
+					available
+						? {
+								channels: { cache: channels },
+								voiceStates: { cache: voice },
+								members: {
+									cache: new Map(
+										Object.entries(roles).map(([id, held]) => [
+											id,
+											{ roles: { cache: new Map(held.map((r) => [r, r])) } },
+										]),
+									),
+								},
+							}
+						: undefined,
+				async create(channel) {
+					await before.create?.();
+					created.push(channel);
+					const id = `vc${created.length}`;
+					channels.set(id, { name: channel.name, parentId: channel.parentId });
+					return id;
+				},
+				async move(memberId, channelId) {
+					await before.move?.();
+					const event = () => s.go(memberId, channelId);
+					if (s.moveEventsLate) lateMoves.push(event);
+					else void event();
+					await before.moveAnswer?.();
+				},
+				async rename(channelId, name) {
+					await before.rename?.();
+					const channel = channels.get(channelId);
+					assert.ok(channel);
+					channels.set(channelId, { ...channel, name });
+				},
+				async delete(channelId) {
+					await before.delete?.();
+					channels.delete(channelId);
+					void runtime.channelDeleted(channelId);
+				},
+				async tell(channelId, memberId, content) {
+					assert.ok(content.startsWith(userMention(memberId)));
+					told.push(`${channelId} ${content}`);
+				},
+				async announce(channelId, content, suggestions) {
+					notices.push(`${channelId} ${content}`);
+					offered.push(suggestions);
+				},
 			},
-			async move(memberId, channelId) {
-				await before.move?.();
-				const event = () => s.go(memberId, channelId);
-				if (s.moveEventsLate) lateMoves.push(event);
-				else void event();
-				await before.moveAnswer?.();
+			async (memberId) => {
+				await before.lookup?.();
+				return billets[memberId] ?? [];
 			},
-			async delete(channelId) {
-				await before.delete?.();
-				channels.delete(channelId);
-				void runtime.channelDeleted(channelId);
-			},
-			async tell(channelId, memberId, content) {
-				assert.ok(content.startsWith(userMention(memberId)));
-				told.push(`${channelId} ${content}`);
-			},
-		});
+		);
 		await runtime.load();
 		s.runtime = runtime;
 	};
@@ -125,6 +191,10 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 		voice,
 		created,
 		told,
+		roles,
+		billets,
+		notices,
+		offered,
 		before,
 		lines,
 		runtime: undefined as unknown as ReturnType<typeof createTempVoice>,
@@ -146,6 +216,16 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 			(await db.select().from(spawnedChannels)).map(
 				(row) => `${row.channelId}:${row.number}`,
 			),
+		// The stored owner of each channel.
+		owners: async () =>
+			Object.fromEntries(
+				(await db.select().from(spawnedChannels)).map((row) => [
+					row.channelId,
+					row.ownerId,
+				]),
+			),
+		rename: (id: string, name = "Alpha", suggestedFor?: string) =>
+			s.runtime.rename({ id, username: id }, name, suggestedFor),
 		errors: () => lines.filter((l) => l.level === "error").map((l) => l.msg),
 		spawned: () => [...channels.keys()].filter((id) => id.startsWith("vc")),
 	};
@@ -262,7 +342,9 @@ describe("a join to a hub", () => {
 
 	it("keeps and later deletes a channel whose row could not be written", async (t) => {
 		const s = await scene(t);
-		await s.db.insert(spawnedChannels).values({ channelId: "vc1", number: 9 });
+		await s.db.execute(
+			sql`alter table bot.spawned_channels add check (channel_id <> 'vc1')`,
+		);
 		await s.go("ana", "hub1");
 		assert.deepEqual(s.errors(), ["spawned_channel_not_recorded"]);
 		assert.deepEqual(s.spawned(), ["vc1"]);
@@ -274,7 +356,7 @@ describe("a join to a hub", () => {
 describe("a spawn that fails", () => {
 	it("tells the member of a hub with no category, and pages nobody", async (t) => {
 		const s = await scene(t);
-		s.channels.set("hub1", { parentId: null });
+		s.channels.set("hub1", { name: "Join", parentId: null });
 		await s.go("ana", "hub1");
 		assert.deepEqual(s.created, []);
 		assert.equal(s.told.length, 1);
@@ -445,7 +527,7 @@ describe("the delete delay", () => {
 
 	it("starts in full at each empty, and a join ends it", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.go("ana", "hub1");
 		await s.go("ana", null);
 		await passed(t, 4 * minute);
@@ -459,7 +541,7 @@ describe("the delete delay", () => {
 
 	it("deletes nothing at its end while the guild is unavailable", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.go("ana", "hub1");
 		await s.go("ana", null);
 		s.setAvailable(false);
@@ -473,11 +555,11 @@ describe("the delete delay", () => {
 
 	it("starts in full at a restart, and goes on through a reconnect", async (t) => {
 		const s = await scene(t, { deleteDelayMinutes: 5 });
-		t.mock.timers.enable({ apis: ["setTimeout"] });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 		await s.db
 			.insert(spawnedChannels)
 			.values({ channelId: "vc9", hubId: s.hubs[0]?.id, number: 1 });
-		s.channels.set("vc9", { parentId: "category" });
+		s.channels.set("vc9", { name: "Area 1 - 1", parentId: "category" });
 		await s.start();
 		await s.runtime.guildAvailable();
 		await passed(t, 3 * minute);
@@ -577,7 +659,7 @@ describe("the restart sweep", () => {
 			{ channelId: "vc-hubless", number: 1 },
 		]);
 		for (const id of ["vc-used", "vc-empty", "vc-hubless", "vc-by-hand"])
-			s.channels.set(id, { parentId: "category" });
+			s.channels.set(id, { name: id, parentId: "category" });
 		s.voice.set("ana", { channelId: "vc-used" });
 		await s.start();
 		await s.runtime.guildAvailable();
@@ -654,6 +736,303 @@ describe("the restart sweep", () => {
 		s.voice.clear();
 		await s.runtime.guildAvailable();
 		assert.deepEqual(s.spawned(), []);
+	});
+});
+
+describe("an owner", () => {
+	const notice = (memberId: string, words: string) =>
+		`vc1 ${userMention(memberId)} ${words}`;
+
+	it("is the creator if they are a Cav member, or else the first one to join", async (t) => {
+		const s = await scene(t, {}, {});
+		Object.assign(s.roles, {
+			ana: ["sgt"],
+			ben: [],
+			cam: ["gen", "discharged"],
+			dee: ["pvt"],
+			eli: ["gen"],
+		});
+		await s.go("ana", "hub1");
+		await s.go("ben", "hub2");
+		assert.deepEqual(await s.owners(), { vc1: "ana", vc2: null });
+		await s.go("cam", "vc2");
+		await s.go("dee", "vc2");
+		await s.go("eli", "vc2");
+		assert.deepEqual(await s.owners(), { vc1: "ana", vc2: "dee" });
+		assert.equal(s.notices.length, 3);
+		assert.ok(s.notices[0]?.startsWith(notice("ana", owns)));
+		assert.ok(s.notices[1]?.startsWith(`vc2 ${noOwner}`));
+		assert.ok(s.notices[2]?.startsWith(`vc2 ${userMention("dee")} ${nowOwns}`));
+	});
+
+	it("is the first to join while the channel they left is still on its way out", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["pvt"], ben: [], cam: ["gen"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "hub1");
+		const { promise, resolve } = gate();
+		s.before.delete = () => promise;
+		const hop = s.go("ana", "vc2");
+		await s.go("cam", "vc2");
+		resolve();
+		await hop;
+		assert.deepEqual(await s.owners(), { vc2: "ana" });
+	});
+
+	it("hands over for good to the most senior Cav member inside, then the lowest ID", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, {
+			9: ["gen"],
+			100: ["sgt", "pvt"],
+			20: ["sgt"],
+			3: ["pvt"],
+			4: ["gen", "discharged"],
+		});
+		await s.go("9", "hub1");
+		for (const member of ["3", "100", "20", "4"]) await s.go(member, "vc1");
+		await s.go("9", null);
+		assert.deepEqual(await s.owners(), { vc1: "20" });
+		await s.go("9", "vc1");
+		assert.deepEqual(await s.owners(), { vc1: "20" });
+		assert.equal(s.notices.length, 2);
+	});
+
+	it("leaves a channel with no owner when no Cav member is left", async (t) => {
+		const s = await scene(t, { deleteDelayMinutes: 5 });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		Object.assign(s.roles, { ana: ["sgt"], ben: ["pvt"] });
+		await s.go("ana", "hub1");
+		await s.go("guest", "vc1");
+		await s.go("ana", null);
+		assert.deepEqual(await s.owners(), { vc1: null });
+		assert.ok(s.notices.at(-1)?.startsWith(`vc1 ${noOwner}`));
+		// A channel that waits out its delete delay has none either.
+		await s.go("ben", "vc1");
+		await s.go("guest", null);
+		assert.deepEqual(await s.owners(), { vc1: "ben" });
+		await s.go("ben", null);
+		assert.deepEqual(await s.owners(), { vc1: null });
+	});
+
+	it("who leaves the server hands over", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["sgt"], ben: ["pvt"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		s.voice.delete("ana");
+		await s.runtime.voiceChanged("ana", null, null);
+		assert.deepEqual(await s.owners(), { vc1: "ben" });
+	});
+
+	it("on the way in keeps the channel from a Cav member who joins first", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["pvt"], ben: ["gen"] });
+		s.before.move = () => s.go("ben", "vc1");
+		await s.go("ana", "hub1");
+		assert.deepEqual(await s.owners(), { vc1: "ana" });
+	});
+
+	it("is someone inside when the creator never got in", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["gen"], ben: ["pvt"] });
+		s.before.move = async () => {
+			await s.go("ben", "vc1");
+			throw serverError();
+		};
+		await s.go("ana", "hub1");
+		assert.deepEqual(await s.owners(), { vc1: "ben" });
+		assert.ok(s.notices.every((n) => !n.includes(userMention("ana"))));
+	});
+
+	it("lasts through a restart, or hands over at it when they have left", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["pvt"], ben: ["gen"], cam: ["sgt"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		await s.go("cam", "vc1");
+		await s.start();
+		await s.runtime.guildAvailable();
+		assert.deepEqual(await s.owners(), { vc1: "ana" });
+		assert.equal(s.notices.length, 1);
+
+		s.voice.set("ana", { channelId: null });
+		await s.start();
+		await s.runtime.guildAvailable();
+		assert.deepEqual(await s.owners(), { vc1: "ben" });
+		assert.equal(s.notices.length, 2);
+	});
+
+	it("is stored at a handover when the create's row was not", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["sgt"], ben: ["pvt"] });
+		await s.go("ana", "hub1");
+		await s.db
+			.delete(spawnedChannels)
+			.where(eq(spawnedChannels.channelId, "vc1"));
+		await s.go("ben", "vc1");
+		await s.go("ana", null);
+		assert.deepEqual(await s.owners(), { vc1: "ben" });
+	});
+
+	it("follows a rank roles save at once", async (t) => {
+		const s = await scene(t, {}, {}, {});
+		Object.assign(s.roles, {
+			ana: ["sgt"],
+			ben: ["pvt"],
+			cam: ["new"],
+			dee: ["gen"],
+		});
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		await s.go("cam", "hub2");
+		await s.go("dee", "hub3");
+		// SGT gets another role, so ana stops counting and cam starts to.
+		const saved = rankLadder({
+			...ladder,
+			ranks: { ...ladder.ranks, SGT: "new" },
+		});
+		await s.runtime.applyRankRoles(saved);
+		assert.deepEqual(await s.owners(), { vc1: "ben", vc2: "cam", vc3: "dee" });
+		assert.equal(s.notices.length, 5);
+		// And later handovers rank by it.
+		await s.go("cam", "vc1");
+		await s.go("ana", "vc1");
+		await s.go("ben", null);
+		assert.equal((await s.owners()).vc1, "cam");
+	});
+
+	it("hears how to rename, with names from their billets, where the hub allows it", async (t) => {
+		const s = await scene(t, {}, { renamingAllowed: false });
+		Object.assign(s.roles, { ana: ["sgt"], ben: ["sgt"] });
+		s.billets.ana = ["S6 Game Staff", "Trooper A/3-7"];
+		s.billets.ben = ["Trooper A/3-7"];
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		// Out of the hub with no renaming, ben then owns vc1.
+		await s.go("ben", "hub2");
+		assert.ok(s.notices[0]?.includes(renameHint));
+		assert.ok(s.notices[0]?.includes(buttonHint));
+		// The category, A/3-7, puts its names ahead of the first billet's.
+		assert.deepEqual(s.offered[0], ["3-7 Lounge", "A/3-7 Lounge", "S6 Lounge"]);
+		assert.ok(!s.notices[1]?.includes(renameHint));
+		assert.deepEqual(s.offered[1], []);
+	});
+
+	it("gets no notice once the channel has changed hands again", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["sgt"], ben: ["pvt"], cam: ["pvt"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		await s.go("cam", "vc1");
+		const { promise, resolve } = gate();
+		const looking = gate();
+		s.before.lookup = () => {
+			looking.resolve();
+			return promise;
+		};
+		const first = s.go("ana", null);
+		await looking.promise;
+		const second = s.go("ben", null);
+		resolve();
+		await Promise.all([first, second]);
+		assert.deepEqual(await s.owners(), { vc1: "cam" });
+		assert.equal(s.notices.length, 2);
+		assert.ok(s.notices[1]?.startsWith(notice("cam", nowOwns)));
+	});
+});
+
+describe("a rename", () => {
+	it("is for the owner and the moderators, in the channel or by a button", async (t) => {
+		const s = await scene(t, { moderatorRoleIds: ["mod"] });
+		await s.db
+			.insert(moderatorRoles)
+			.values({ roleIds: ["staff"], version: 1 });
+		Object.assign(s.roles, { ana: ["sgt"], mod: ["mod"], staff: ["staff"] });
+		await s.go("ana", "hub1");
+		await s.go("guest", "vc1");
+		assert.deepEqual(await s.rename("ana"), { renamed: "Alpha" });
+		assert.equal(s.channels.get("vc1")?.name, "Alpha");
+		assert.deepEqual(await s.rename("guest"), {
+			refused: "not_owner",
+			ownerId: "ana",
+		});
+		assert.deepEqual(await s.rename("guest", "B", "vc1"), {
+			refused: "not_owner",
+			ownerId: "ana",
+		});
+		// The moderators are outside, and need no owner either.
+		assert.deepEqual(await s.rename("mod"), { refused: "no_voice" });
+		assert.deepEqual(await s.rename("mod", "Bravo", "vc1"), {
+			renamed: "Bravo",
+		});
+		await s.go("ana", null);
+		assert.deepEqual(await s.rename("guest"), {
+			refused: "not_owner",
+			ownerId: null,
+		});
+		await s.go("staff", "vc1");
+		assert.deepEqual(await s.rename("staff", "Charlie"), {
+			renamed: "Charlie",
+		});
+	});
+
+	it("is for spawned channels only", async (t) => {
+		const s = await scene(t, { enabled: false });
+		await s.go("ana", "hub1");
+		assert.deepEqual(await s.rename("ana"), {
+			refused: "not_spawned",
+			channelId: "hub1",
+		});
+		assert.deepEqual(await s.rename("ana", "A", "vc1"), { refused: "gone" });
+	});
+
+	it("is refused to everyone on a hub with renaming off, until the hub is removed", async (t) => {
+		const s = await scene(t, {
+			renamingAllowed: false,
+			moderatorRoleIds: ["mod"],
+		});
+		Object.assign(s.roles, { ana: ["sgt"], mod: ["mod"] });
+		await s.go("ana", "hub1");
+		await s.go("mod", "vc1");
+		await s.go("guest", "vc1");
+		for (const member of ["ana", "mod", "guest"])
+			assert.deepEqual(await s.rename(member), { refused: "not_allowed" });
+		const [hub] = s.hubs;
+		assert.ok(hub);
+		s.runtime.removeHub(hub);
+		assert.deepEqual(await s.rename("ana"), { renamed: "Alpha" });
+	});
+
+	it("that Discord refuses says why, and pages once for a fault on-call can fix", async (t) => {
+		const s = await scene(t);
+		s.roles.ana = ["sgt"];
+		await s.go("ana", "hub1");
+		const refusing = (err: Error) => {
+			s.before.rename = () => Promise.reject(err);
+			return s.rename("ana");
+		};
+		t.mock.timers.enable({ apis: ["Date"], now: 0 });
+		assert.deepEqual(await refusing(rateLimited()), {
+			refused: "rate_limited",
+			until: new Date(60_000),
+		});
+		assert.deepEqual(await refusing(apiError(400, 50035)), {
+			refused: "discord",
+			cause: "discord_error",
+		});
+		assert.equal(s.errors().length, 0);
+		for (let i = 0; i < 2; i++)
+			assert.deepEqual(await refusing(apiError(403, 50013)), {
+				refused: "discord",
+				cause: "missing_permissions",
+			});
+		assert.equal(s.errors().length, 1);
+		// Deleted by hand a moment ago.
+		assert.deepEqual(
+			await refusing(apiError(404, RESTJSONErrorCodes.UnknownChannel)),
+			{ refused: "gone" },
+		);
+		assert.deepEqual(await s.rows(), []);
 	});
 });
 

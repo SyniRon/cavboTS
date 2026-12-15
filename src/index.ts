@@ -88,6 +88,7 @@ if (env.panel)
 			roster: searchRosterByPosition,
 		},
 		hubs,
+		voice: tempVoice,
 		version: env.version,
 	});
 await client.login(env.discordToken);
