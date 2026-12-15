@@ -1,0 +1,86 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+	GatewayDispatchEvents,
+	type GatewayGuildMemberAddDispatchData,
+	type GatewayGuildMemberRemoveDispatchData,
+	type GatewayMessageCreateDispatchData,
+	type GatewayVoiceStateUpdateDispatchData,
+	makeURLSearchParams,
+	type RESTGetAPIChannelMessagesResult,
+	type RESTGetAPIGuildThreadsResult,
+	Routes,
+} from "discord.js";
+import { client } from "../client.ts";
+import { db } from "../db/index.ts";
+import { env } from "../env.ts";
+import { createMetrics, type HistoryThread, historyPage } from "./collector.ts";
+
+const page = (before?: string) => ({
+	query: makeURLSearchParams({ limit: historyPage, before }),
+});
+
+// The REST reads skip discord.js's managers, which would cache every message
+// and thread of the history.
+export const metrics = createMetrics(db, {
+	guild: () => {
+		const guild = client.guilds.cache.get(env.guildId);
+		return guild?.available ? guild : undefined;
+	},
+	messages: async (channelId, before) =>
+		(await client.rest.get(
+			Routes.channelMessages(channelId),
+			page(before),
+		)) as RESTGetAPIChannelMessagesResult,
+	activeThreads: async () => {
+		const list = (await client.rest.get(
+			Routes.guildActiveThreads(env.guildId),
+		)) as RESTGetAPIGuildThreadsResult;
+		return list.threads as HistoryThread[];
+	},
+	archivedThreads: async (channelId, archive, before) =>
+		(await client.rest.get(
+			Routes.channelThreads(channelId, archive),
+			page(before),
+		)) as { threads: HistoryThread[]; has_more: boolean },
+	sleep: (ms) => sleep(ms),
+});
+
+// The gateway's own packets, since discord.js drops the joins and leaves a
+// resume replays, and the leave of a member it had not cached.
+export function hearMetrics() {
+	client.ws.on(
+		GatewayDispatchEvents.GuildMemberAdd,
+		(data: GatewayGuildMemberAddDispatchData) => {
+			if (data.guild_id !== env.guildId) return;
+			const at = data.joined_at ? new Date(data.joined_at) : new Date();
+			void metrics.memberMoved(data.user, "join", at);
+		},
+	);
+	client.ws.on(
+		GatewayDispatchEvents.GuildMemberRemove,
+		(data: GatewayGuildMemberRemoveDispatchData) => {
+			if (data.guild_id !== env.guildId) return;
+			void metrics.memberMoved(data.user, "leave", new Date());
+		},
+	);
+
+	// discord.js writes the member in a voice or message packet to its cache.
+	// One that outruns its GUILD_MEMBER_UPDATE would swallow guildMemberUpdate,
+	// which the winged aviators follow, and one after a GUILD_MEMBER_REMOVE
+	// would bring the member back. So only member packets reach the cache.
+	client.ws.on(
+		GatewayDispatchEvents.VoiceStateUpdate,
+		(data: GatewayVoiceStateUpdateDispatchData) => {
+			if (data.guild_id === env.guildId) void metrics.voiceChanged(data);
+			delete data.member;
+		},
+	);
+	client.ws.on(
+		GatewayDispatchEvents.MessageCreate,
+		(data: GatewayMessageCreateDispatchData) => {
+			if (data.guild_id === env.guildId) void metrics.messageCreated(data);
+			delete data.member;
+			for (const user of data.mentions) delete user.member;
+		},
+	);
+}

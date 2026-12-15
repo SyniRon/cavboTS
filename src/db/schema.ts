@@ -1,13 +1,17 @@
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
+	date,
+	index,
 	integer,
 	jsonb,
 	pgSchema,
 	primaryKey,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
 import type {
@@ -169,4 +173,82 @@ export const wingedAviators = bot.table(
 		memberId: text("member_id").notNull(),
 	},
 	(table) => [primaryKey({ columns: [table.roleId, table.memberId] })],
+);
+
+// Discord activity for the Metrics page (GLOSSARY.md): IDs and times only,
+// never message text. The rows last 180 days, and metric_weeks forever. An
+// empty category_id is none, and in metric_weeks the whole server.
+
+// When collection started, in one row. backfilled_at is null until the
+// message history from before the start is stored.
+export const metricState = bot.table(
+	"metric_state",
+	{
+		one: boolean().primaryKey().default(true),
+		startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+		backfilledAt: timestamp("backfilled_at", { withTimezone: true }),
+	},
+	(table) => [check("metric_state_one_row", sql`${table.one}`)],
+);
+
+export const metricMessages = bot.table(
+	"metric_messages",
+	{
+		messageId: text("message_id").primaryKey(),
+		userId: text("user_id").notNull(),
+		// The channel's when sent, and for a thread its parent channel's.
+		categoryId: text("category_id").notNull(),
+		sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+		// The reply's target and the mentioned members, without the author.
+		addressedIds: text("addressed_ids").array().notNull(),
+	},
+	(table) => [index("metric_messages_sent_at").on(table.sentAt)],
+);
+
+export const metricVoiceSessions = bot.table(
+	"metric_voice_sessions",
+	{
+		id: integer().primaryKey().generatedAlwaysAsIdentity(),
+		userId: text("user_id").notNull(),
+		channelId: text("channel_id").notNull(),
+		categoryId: text("category_id").notNull(),
+		// The section roles the member held when the session started.
+		roleIds: text("role_ids").array().notNull(),
+		startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+		// Null while the member is in voice.
+		endedAt: timestamp("ended_at", { withTimezone: true }),
+	},
+	(table) => [
+		uniqueIndex("metric_voice_sessions_open")
+			.on(table.userId)
+			.where(sql`${table.endedAt} is null`),
+		index("metric_voice_sessions_started_at").on(table.startedAt),
+	],
+);
+
+export const metricMemberEvents = bot.table(
+	"metric_member_events",
+	{
+		userId: text("user_id").notNull(),
+		kind: text().$type<"join" | "leave">().notNull(),
+		at: timestamp({ withTimezone: true }).notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.kind, table.at] }),
+		index("metric_member_events_at").on(table.at),
+	],
+);
+
+export const metricWeeks = bot.table(
+	"metric_weeks",
+	{
+		// The week's Monday, in UTC.
+		week: date().notNull(),
+		categoryId: text("category_id").notNull(),
+		messages: integer().notNull(),
+		voiceSeconds: bigint("voice_seconds", { mode: "number" }).notNull(),
+		voicePeople: integer("voice_people").notNull(),
+		active: integer().notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.week, table.categoryId] })],
 );
