@@ -776,6 +776,9 @@ export function createTempVoice(
 					member_id: memberId,
 				});
 			}
+			// The first Cav member to join owns the channel, so this is decided
+			// before any wait.
+			const joinSettled = to && settleOwner(to);
 			// Before the spawn, so a member who leaves an empty channel for its hub
 			// gets the same number again.
 			if (from && from !== to) await checkEmpty(from);
@@ -783,8 +786,8 @@ export function createTempVoice(
 			const hub = to && !joined ? hubs.get(to) : undefined;
 			// Together, so a spawn never waits for a notice.
 			await Promise.all([
+				joinSettled,
 				from && settleOwner(from),
-				to && settleOwner(to),
 				hub && inChannel(memberId, hub.channelId) && spawn(hub, memberId),
 			]);
 		},

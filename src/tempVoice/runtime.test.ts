@@ -765,6 +765,20 @@ describe("an owner", () => {
 		assert.ok(s.notices[2]?.startsWith(`vc2 ${userMention("dee")} ${nowOwns}`));
 	});
 
+	it("is the first to join while the channel they left is still on its way out", async (t) => {
+		const s = await scene(t);
+		Object.assign(s.roles, { ana: ["pvt"], ben: [], cam: ["gen"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "hub1");
+		const { promise, resolve } = gate();
+		s.before.delete = () => promise;
+		const hop = s.go("ana", "vc2");
+		await s.go("cam", "vc2");
+		resolve();
+		await hop;
+		assert.deepEqual(await s.owners(), { vc2: "ana" });
+	});
+
 	it("hands over for good to the most senior Cav member inside, then the lowest ID", async (t) => {
 		const s = await scene(t);
 		Object.assign(s.roles, {
