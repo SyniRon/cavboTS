@@ -82,9 +82,9 @@ export const hubs = createHubs(
 			});
 			return created.id;
 		},
-		rename: (channelId, name, reason) =>
+		rename: async (channelId, name, reason) =>
 			required().channels.edit(channelId, { name, reason }),
-		delete: (channelId, reason) =>
+		delete: async (channelId, reason) =>
 			required().channels.delete(channelId, reason),
 	},
 	tempVoice,

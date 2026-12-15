@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { RateLimitError } from "discord.js";
 import { asc, sql } from "drizzle-orm";
 import { changeLog, hubs as hubsTable, spawnedChannels } from "../db/schema.ts";
@@ -249,6 +250,31 @@ describe("a hub's save", () => {
 			channel_name: { before: "Join Arma", after: "Arma" },
 		});
 	});
+});
+
+it("the runtime forgets a hub removed while its save was still landing", async (t) => {
+	const s = await scene(t);
+	const id = await s.registered();
+	const held = Promise.withResolvers<void>();
+	const { transaction } = s.db;
+	// The update has committed, and its answer is late.
+	t.mock.method(
+		s.db,
+		"transaction",
+		async (...args: Parameters<typeof transaction>) => {
+			const result = await transaction.apply(s.db, args);
+			await held.promise;
+			return result;
+		},
+		{ times: 1 },
+	);
+	const updating = s.update(id, 1, { enabled: false });
+	const removing = s.hubs.remove({ id, version: 2 }, by);
+	await setTimeout(50);
+	held.resolve();
+	assert.deepEqual(await updating, { saved: 2 });
+	assert.deepEqual(await removing, { removed: id });
+	assert.equal(s.live.size, 0);
 });
 
 it("a removal keeps the hub's channel and change log, and its spawned channels", async (t) => {

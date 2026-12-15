@@ -40,6 +40,7 @@ const sans = "Roboto, 'Segoe UI', 'Helvetica Neue', Helvetica, sans-serif";
 const fieldClasses = {
 	label: "field-label",
 	description: "field-hint",
+	error: "errtext",
 	input: "field",
 	dropdown: "dropdown",
 	option: "option",

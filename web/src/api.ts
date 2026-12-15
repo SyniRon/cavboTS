@@ -89,6 +89,67 @@ export const metricsQuery = queryOptions({
 	},
 });
 
+export type HubsPage = InferResponseType<typeof api.hubs.$get, 200>;
+
+export const hubsQuery = queryOptions({
+	queryKey: ["hubs"],
+	queryFn: async () => {
+		const res = await api.hubs.$get();
+		return res.status === 200 ? res.json() : failed(res);
+	},
+});
+
+// The page as it stands now. A fetch begun earlier could hold the older page,
+// so this one replaces it.
+export async function refreshHubs() {
+	await queryClient.refetchQueries(
+		{ queryKey: hubsQuery.queryKey },
+		{ throwOnError: true },
+	);
+	return queryClient.ensureQueryData(hubsQuery);
+}
+
+type HubBody<Call extends "create" | "register" | "update" | "remove"> =
+	InferRequestType<(typeof api.hubs)[Call]["$post"]>["json"];
+
+export async function createHub(json: HubBody<"create">) {
+	const res = await api.hubs.create.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function registerHub(json: HubBody<"register">) {
+	const res = await api.hubs.register.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function updateHub(json: HubBody<"update">) {
+	const res = await api.hubs.update.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function removeHub(json: HubBody<"remove">) {
+	const res = await api.hubs.remove.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function saveModeratorRoles(json: {
+	version: number;
+	roleIds: string[];
+}) {
+	const res = await api.hubs.moderators.$post({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
 export async function saveImmuneRoles(json: {
 	version: number;
 	roleIds: string[];

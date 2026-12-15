@@ -541,7 +541,7 @@ The panel's record of each change made through it: who made it, when, and
 what changed. Every save that takes effect has one entry, holding the old
 and new values, except a recording's deletion. Every Foxhole action started
 on the Foxhole page has one too, its report. Each hub's form shows the hub's
-own entries, and each removed hub's row on the Hubs page shows that hub's,
+own entries, and each removed hub's entry on the Hubs page opens that hub's,
 its removal included. The guild-wide moderator section and each section of
 the Settings page show the entries of their own saves, which reference no
 hub, and the Foxhole page shows its own. A change made by a command or by

@@ -790,6 +790,135 @@ a:hover {
 	white-space: nowrap;
 }
 
+/* The Hubs page: the list beside the pane, one at a time on a phone. */
+.hubs {
+	display: grid;
+	grid-template-columns: 290px minmax(0, 1fr);
+	gap: 0 12px;
+	align-items: start;
+}
+.hubs-back {
+	display: none;
+}
+.hubs-add,
+.hubs-item {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+	padding: 9px 14px;
+	color: var(--text-hi);
+	overflow-wrap: anywhere;
+}
+.hubs-add {
+	align-items: center;
+	justify-content: space-between;
+}
+.hubs-item {
+	padding-left: 11px;
+	text-decoration: none;
+	border-top: 1px solid var(--line);
+	border-left: 3px solid transparent;
+}
+a.hubs-item:hover {
+	color: var(--text-hi);
+	background: var(--surface-2);
+}
+a.hubs-item:focus-visible {
+	outline-offset: -2px;
+}
+.hubs-item[aria-current="page"] {
+	background: var(--gold-tint);
+	border-left-color: var(--gold);
+}
+.hubs-item .fl,
+.hubs-item time {
+	font-size: 13px;
+}
+.hubs-item .end {
+	margin-left: auto;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.hubs-group {
+	padding: 10px 14px 5px;
+	font-size: 12px;
+	color: var(--text-mute);
+	border-top: 1px solid var(--line-2);
+}
+.hubform {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+	gap: 14px 18px;
+	align-items: start;
+}
+.hubform .wide {
+	grid-column: 1 / -1;
+}
+.checks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 20px;
+}
+.checks label,
+.hubform .radios label {
+	color: var(--text-hi);
+}
+.ln b {
+	font-weight: 500;
+}
+.hublog {
+	font-size: 14px;
+	color: var(--text-hi);
+}
+.hublog > div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 6px;
+}
+.hublog time {
+	margin-left: auto;
+	font-size: 13px;
+	color: var(--text-mute);
+}
+.hublog dl {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+	gap: 2px 18px;
+	margin: 4px 0 0;
+}
+.hublog :where(dl > div) {
+	display: grid;
+	grid-template-columns: 130px minmax(0, 1fr);
+}
+.hublog dt {
+	color: var(--text-mute);
+}
+.hublog dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.hublog ins {
+	color: #7fc281;
+	text-decoration: none;
+}
+.hublog del {
+	color: #e07a7d;
+	text-decoration-color: rgba(224, 122, 125, 0.5);
+}
+@media (max-width: 767px) {
+	.hubs {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.hubs:not([data-at-list]) .hubs-list,
+	.hubs[data-at-list] .hubs-pane {
+		display: none;
+	}
+	.hubs-back {
+		display: inline-block;
+		margin-bottom: 12px;
+	}
+}
+
 /* The Metrics page. */
 .mx-page {
 	display: grid;

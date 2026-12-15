@@ -83,7 +83,7 @@ const fields = [
 	"renaming_allowed",
 	"locking_allowed",
 ] as const;
-type Field = (typeof fields)[number];
+export type Field = (typeof fields)[number];
 
 // A field's value as the change log shows it, or null for none.
 function valueText(
@@ -95,6 +95,8 @@ function valueText(
 	if (Array.isArray(value))
 		return value.map((id) => names.role(String(id))).join(", ") || null;
 	if (typeof value === "boolean") return value ? "on" : "off";
+	if (field === "bitrate") return `${Number(value) / 1000} kbps`;
+	if (field === "delete_delay_minutes") return `${value} min`;
 	if (field === "hub_channel") return names.channel(String(value));
 	if (field === "permission_source")
 		return value === "hub_channel" ? "hub channel" : "category";
@@ -231,13 +233,13 @@ async function hubsView(
 			}),
 		removed: removals.flatMap((r) => {
 			if (r.hubId === null) return [];
-			const channelId = r.diff.hub_channel?.before;
+			const channelId = String(r.diff.hub_channel?.before ?? "");
 			return [
 				{
 					id: r.hubId,
 					baseString: String(r.diff.base_string?.before ?? ""),
-					channelName:
-						typeof channelId === "string" ? channelName(channelId) : null,
+					channelId,
+					channelName: channelName(channelId),
 					by: r.forumUsername,
 					at: r.at.toISOString(),
 					changes: changesFor(r.hubId),
@@ -275,13 +277,15 @@ export function hubsApi(
 		hubId?: number,
 	) {
 		const { username, user_id } = c.var.session.user;
-		log.info("refused" in result ? "panel_save_refused" : "panel_hubs_saved", {
+		const who = {
 			form,
 			...(hubId !== undefined && { hub_id: hubId }),
-			...result,
 			username,
 			forum_user_id: user_id,
-		});
+		};
+		if ("refused" in result)
+			log.info("panel_save_refused", { ...who, refusal: result.refused });
+		else log.info("panel_hubs_saved", who);
 		return result;
 	}
 
@@ -296,12 +300,14 @@ export function hubsApi(
 		.post("/create", json(CreateBody), async (c) => {
 			const by = editor(c.var.session);
 			const result = await hubs.create(c.req.valid("json"), by);
-			return c.json(logged(c, "create-hub", result), statusOf(result));
+			const hubId = "saved" in result ? result.saved : undefined;
+			return c.json(logged(c, "create-hub", result, hubId), statusOf(result));
 		})
 		.post("/register", json(RegisterBody), async (c) => {
 			const by = editor(c.var.session);
 			const result = await hubs.register(c.req.valid("json"), by);
-			return c.json(logged(c, "register-hub", result), statusOf(result));
+			const hubId = "saved" in result ? result.saved : undefined;
+			return c.json(logged(c, "register-hub", result, hubId), statusOf(result));
 		})
 		.post("/update", json(UpdateBody), async (c) => {
 			const roles = deps.roles();

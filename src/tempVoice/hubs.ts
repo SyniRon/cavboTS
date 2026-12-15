@@ -153,8 +153,18 @@ export function createHubs(
 ) {
 	type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-	// Holds the hub's row until the transaction ends, so saves of one hub take
-	// turns and each reads what the one before it wrote.
+	// Each save ends with the runtime, and the next one starts after it. So the
+	// runtime gets the saves in the order the store took them, and a late update
+	// never brings a removed hub back.
+	let last: Promise<unknown> = Promise.resolve();
+	function inTurn<Result>(save: () => Promise<Result>) {
+		const turn = last.then(save);
+		last = turn.catch(() => {});
+		return turn;
+	}
+
+	// Holds the hub's row until the transaction ends. Two containers can run at
+	// once in a deploy, and inTurn orders the saves of one.
 	const locked = async (tx: Tx, id: number) => {
 		const [hub] = await tx
 			.select()
@@ -191,10 +201,7 @@ export function createHubs(
 		return stored;
 	}
 
-	return {
-		guild: discord.guild,
-		status: voice.status,
-
+	const saves = {
 		// Makes a voice channel in a category, and a hub of it. The channel takes
 		// the category's permissions.
 		async create(
@@ -357,6 +364,19 @@ export function createHubs(
 			voice.removeHub(result.hub);
 			return { removed: result.hub.id };
 		},
+	};
+
+	return {
+		guild: discord.guild,
+		status: voice.status,
+		create: (...args: Parameters<typeof saves.create>) =>
+			inTurn(() => saves.create(...args)),
+		register: (...args: Parameters<typeof saves.register>) =>
+			inTurn(() => saves.register(...args)),
+		update: (...args: Parameters<typeof saves.update>) =>
+			inTurn(() => saves.update(...args)),
+		remove: (...args: Parameters<typeof saves.remove>) =>
+			inTurn(() => saves.remove(...args)),
 	};
 }
 
