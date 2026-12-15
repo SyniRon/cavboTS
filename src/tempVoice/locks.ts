@@ -54,7 +54,7 @@ export const admits = (overwrites: readonly Overwrite[], memberId: string) =>
 export const maxPicks = 25;
 
 // Each control names its channel, so a press works after a restart. The IDs are
-// the Go bot's, so the notices it posted keep working.
+// the Go bot's, so its notices work in the channels that the cutover copies.
 export const lockButtonId = /^voice-lock::(unlock|let-in)::(\d+)$/;
 export const letInPickId = /^voice-lock::let-in-pick::(\d+)$/;
 
