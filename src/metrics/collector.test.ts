@@ -363,7 +363,7 @@ describe("backfill", () => {
 	});
 });
 
-it("rolls up the complete weeks that still have all their rows, then again on the hour", async (t) => {
+it("rolls up the complete weeks that still have all their rows, then again just past the hour", async (t) => {
 	const { db, metrics, passed } = await scene(t);
 	await db
 		.insert(metricState)
