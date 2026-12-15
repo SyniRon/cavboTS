@@ -237,6 +237,10 @@ export const spawnedChannels = bot.table("spawned_channels", {
 	number: integer().notNull(),
 	// Null for a channel with no owner.
 	ownerId: text("owner_id"),
+	// Who locked it. Null for a channel that is not locked.
+	lockedBy: text("locked_by"),
+	// The lock notice's message. Null when it could not be posted.
+	lockNoticeId: text("lock_notice_id"),
 });
 
 // Discord activity for the Metrics page (GLOSSARY.md): IDs and times only,

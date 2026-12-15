@@ -10,7 +10,7 @@ import {
 // no channel is coming. A delete fails sooner, since the check that the
 // channel is empty gets old while it waits. Discord allows a channel two
 // renames in 10 minutes, so a rename over that fails at once, and the reply
-// says how long to wait.
+// says how long to wait. A lock or an unlock is the same call.
 const longestWaits = new Map([
 	["POST /guilds/:id/channels", 15_000],
 	["PATCH /guilds/:id/members/:id", 15_000],

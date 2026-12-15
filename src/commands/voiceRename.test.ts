@@ -7,12 +7,10 @@ import {
 	userMention,
 } from "discord.js";
 import type { RenameRefusal } from "../tempVoice/runtime.ts";
+import { askOwner, notSpawned, ownerless } from "./voiceRefusal.ts";
 import {
-	askOwner,
 	emptyName,
 	longName,
-	notSpawned,
-	ownerless,
 	renamed,
 	renamedTwice,
 	renameFailed,
