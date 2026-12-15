@@ -14,7 +14,7 @@ import { foxhole, readMembers, roleIds } from "./foxhole/discord.ts";
 import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
-import { hearMetrics, metrics } from "./metrics/discord.ts";
+import { hearMetrics, metrics, readSections } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
@@ -78,6 +78,7 @@ if (env.panel)
 		db,
 		roles,
 		members,
+		sections: readSections,
 		foxhole: {
 			runtime: foxhole,
 			members: readMembers,

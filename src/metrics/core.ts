@@ -11,7 +11,14 @@ export type MetricsGuild = {
 	channels: {
 		cache: ReadonlyMap<
 			string,
-			{ id: string; name: string; type: ChannelType; parentId: string | null }
+			{
+				id: string;
+				name: string;
+				type: ChannelType;
+				parentId: string | null;
+				// A thread has none.
+				rawPosition?: number;
+			}
 		>;
 	};
 	roles: { cache: ReadonlyMap<string, { id: string; name: string }> };
@@ -45,7 +52,7 @@ export type MetricsMessage = {
 };
 
 // A section (GLOSSARY.md). One with no roles counts voice by its channels.
-export type Section = { categoryId: string; roleIds: string[] };
+export type Section = { categoryId: string; name: string; roleIds: string[] };
 
 // A member counted in voice.
 export type Presence = {
@@ -54,6 +61,10 @@ export type Presence = {
 	categoryId: string;
 	roleIds: string[];
 };
+
+export const weekMs = 7 * dayMs;
+// How far before the start of collection the backfill reads messages.
+export const backfillSpan = 12 * weekMs;
 
 // Monday 00:00 UTC of the week. Day 0, 1970-01-01, was a Thursday.
 export function weekStart(at: Date | number) {
@@ -77,12 +88,18 @@ const departments = [
 	{ code: "RTC", name: "Recruit Training Command" },
 ];
 
+// In Discord's category order.
 export function sections({ channels, roles }: MetricsGuild): Section[] {
 	const all = [...channels.cache.values()];
 	const filled = new Set(all.map((channel) => channel.parentId));
 	return all
 		.filter(
 			({ id, type }) => type === ChannelType.GuildCategory && filled.has(id),
+		)
+		.sort(
+			(a, b) =>
+				(a.rawPosition ?? 0) - (b.rawPosition ?? 0) ||
+				a.id.localeCompare(b.id, "en", { numeric: true }),
 		)
 		.map(({ id, name }) => {
 			const title = name.replaceAll("▬", "").trim();
@@ -94,6 +111,7 @@ export function sections({ channels, roles }: MetricsGuild): Section[] {
 						role.startsWith(`${department.code} - `);
 			return {
 				categoryId: id,
+				name: title,
 				roleIds: [...roles.cache.values()]
 					.filter((role) => counts(role.name))
 					.map((role) => role.id),

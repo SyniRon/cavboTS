@@ -9,10 +9,11 @@ import {
 	metricWeeks,
 } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
-import { dayMs } from "../time.ts";
+import { dayMs, utcDay } from "../time.ts";
 import type { Presence } from "./core.ts";
 import {
 	pruneMetrics,
+	readReportRows,
 	recordMemberEvent,
 	recordMessages,
 	rollUpWeeks,
@@ -176,9 +177,9 @@ it("rolls weeks up by section and for the server", async () => {
 	]);
 
 	await rollUpWeeks(db, at(0), at(14), [
-		{ categoryId: "cat-a", roleIds: ["r-a"] },
-		{ categoryId: "cat-b", roleIds: ["r-b"] },
-		{ categoryId: "cat-ops", roleIds: [] },
+		{ categoryId: "cat-a", name: "A", roleIds: ["r-a"] },
+		{ categoryId: "cat-b", name: "B", roleIds: ["r-b"] },
+		{ categoryId: "cat-ops", name: "Ops", roleIds: [] },
 	]);
 
 	const weeks = await db
@@ -246,4 +247,113 @@ it("prunes old rows, and keeps open sessions and weekly totals", async () => {
 		["recent"],
 	);
 	assert.equal(await db.$count(metricWeeks), 1);
+});
+
+describe("the report's rows", () => {
+	// The Tuesday after the report week, whose Monday is at(0).
+	const now = +at(8, 12);
+
+	it("holds each member's days with a message or voice, once", async () => {
+		const db = await testDatabase();
+		await recordMessages(db, [
+			message("m1", "u1", at(0, 9)),
+			message("m2", "u1", at(0, 10)),
+		]);
+		await session(db, inChannel("u1", "ch"), at(0, 23), at(1, 1));
+		// Midnight ends the day before, and no more.
+		await session(db, inChannel("u2", "ch"), at(2, 23), at(3));
+		await session(db, inChannel("u3", "ch"), at(7, 23));
+		const { active } = await readReportRows(db, now);
+		const monday = utcDay(at(0));
+		assert.deepEqual(
+			Object.fromEntries(
+				active.map((a) => [
+					a.userId,
+					a.days.map((day) => day - monday).sort((a, b) => a - b),
+				]),
+			),
+			{ u1: [0, 1], u2: [2], u3: [7, 8] },
+		);
+	});
+
+	it("splits voice by hour, inside the 12 weeks alone", async () => {
+		const db = await testDatabase();
+		await session(db, inChannel("u1", "ch"), at(0, 20.5), at(0, 22.25));
+		await session(db, inChannel("u2", "ch"), at(0, 21), at(0, 22));
+		// An open session runs to the report week's end.
+		await session(db, inChannel("u3", "ch"), at(6, 23));
+		await session(db, inChannel("u4", "ch"), at(-77, -1), at(-77, 0.5));
+		const { voice } = await readReportRows(db, now);
+		assert.deepEqual(
+			voice
+				.map((v) => [v.hour - monday / hour, v.seconds / 3600])
+				.sort(([a = 0], [b = 0]) => a - b),
+			[
+				[-77 * 24, 0.5],
+				[20, 0.5],
+				[21, 2],
+				[22, 0.25],
+				[6 * 24 + 23, 1],
+			],
+		);
+	});
+
+	it("waits from a joiner's first message to someone else's reply", async () => {
+		const db = await testDatabase();
+		const reply = (id: string, from: string, to: string, sentAt: Date) => ({
+			...message(id, from, sentAt),
+			addressedIds: [to],
+		});
+		// 5 to 8 weeks ago, then a first join before that, then one after.
+		const joined = at(-42);
+		for (const [userId, when] of [
+			["a", joined],
+			["b", joined],
+			["alone", joined],
+			["silent", joined],
+			["rejoined", at(-60)],
+			["rejoined", joined],
+			["recent", at(-21)],
+		] as const)
+			await recordMemberEvent(db, { userId, kind: "join", at: when });
+		await recordMessages(db, [
+			message("before", "a", at(-43)),
+			...["a", "b", "alone", "rejoined"].map((user) =>
+				message(`first-${user}`, user, at(-42, 1)),
+			),
+			message("first-recent", "recent", at(-21, 1)),
+			reply("early", "x", "a", at(-42, 0.5)),
+			reply("self", "a", "a", at(-42, 1.5)),
+			reply("a1", "x", "a", at(-42, 2)),
+			reply("a2", "x", "a", at(-42, 9)),
+			reply("b1", "x", "b", at(-42, 4)),
+			reply("r1", "x", "rejoined", at(-42, 9)),
+			reply("n1", "x", "recent", at(-21, 9)),
+		]);
+		const { replies } = await readReportRows(db, now);
+		assert.deepEqual(replies, {
+			messaged: 3,
+			replied: 2,
+			medianMs: 2 * hour,
+		});
+	});
+
+	it("holds the 12 weeks' totals, and nobody's wait before anyone joins", async () => {
+		const db = await testDatabase();
+		const counts = { messages: 1, voiceSeconds: 0, voicePeople: 0, active: 1 };
+		await db.insert(metricWeeks).values(
+			["2026-07-13", "2026-07-20", "2026-10-05", "2026-10-12"].map((week) => ({
+				week,
+				categoryId: "",
+				...counts,
+			})),
+		);
+		const { weeks, replies, state } = await readReportRows(db, now);
+		assert.deepEqual(weeks.map((w) => w.week).sort(), [
+			"2026-07-20",
+			"2026-10-05",
+		]);
+		assert.deepEqual(replies, { messaged: 0, replied: 0, medianMs: null });
+		assert.equal(state, undefined);
+	});
 });

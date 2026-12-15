@@ -48,9 +48,32 @@ describe("sections", () => {
 				channel("text", GuildText, "cat"),
 			];
 			assert.deepEqual(sections(fakeGuild({ channels, roles })), [
-				{ categoryId: "cat", roleIds: [...roleIds] },
+				{
+					categoryId: "cat",
+					name: name.replaceAll("▬", "").trim(),
+					roleIds: [...roleIds],
+				},
 			]);
 		});
+
+	it("follows Discord's category order, by position then age", () => {
+		const category = (id: string, rawPosition: number) => ({
+			...channel(id, GuildCategory),
+			rawPosition,
+		});
+		const channels = [
+			category("1000", 1),
+			category("999", 1),
+			category("2000", 0),
+			...["1000", "999", "2000"].map((id) =>
+				channel(`text-${id}`, GuildText, id),
+			),
+		];
+		assert.deepEqual(
+			sections(fakeGuild({ channels })).map((s) => s.categoryId),
+			["2000", "999", "1000"],
+		);
+	});
 
 	it("leaves out a category with no channel", () => {
 		const channels = [

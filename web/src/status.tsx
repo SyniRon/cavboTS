@@ -31,7 +31,7 @@ export function PanelErrorView({ error }: ErrorComponentProps) {
 				]
 			: status === 503
 				? [
-						"Discord hasn't sent the server's roles yet",
+						"Discord hasn't sent the server yet",
 						"Cavbot2 is still connecting to Discord. Nothing changed. Try again in a moment.",
 					]
 				: [

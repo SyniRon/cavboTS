@@ -25,6 +25,9 @@ import {
 	saveImmuneRoles,
 } from "../immuneRoles.ts";
 import { log } from "../log.ts";
+import type { Section } from "../metrics/core.ts";
+import { buildReport } from "../metrics/report.ts";
+import { readReportRows } from "../metrics/store.ts";
 import {
 	rankRoleChanges,
 	ranks,
@@ -66,6 +69,8 @@ export type PanelDeps = {
 	roles: () => Role[] | undefined;
 	// Each member's role IDs, or undefined until the member list is complete.
 	members: () => string[][] | undefined;
+	// The Metrics page's sections, or undefined while the guild is unavailable.
+	sections: () => Section[] | undefined;
 	foxhole: FoxholeDeps;
 	version: string;
 	fetch?: typeof fetch;
@@ -421,6 +426,13 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					return c.json({ saved: result.saved }, 200);
 				},
 			)
+			.get("/metrics", withSession, adminOnly, async (c) => {
+				const sections = deps.sections();
+				if (!sections) return c.json({}, 503);
+				const now = Date.now();
+				const rows = await readReportRows(db, now);
+				return c.json(buildReport({ now, sections, ...rows }), 200);
+			})
 			.route(
 				"/foxhole",
 				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),

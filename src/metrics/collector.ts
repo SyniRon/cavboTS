@@ -3,6 +3,7 @@ import type { Database } from "../db/index.ts";
 import { log } from "../log.ts";
 import { dayMs } from "../time.ts";
 import {
+	backfillSpan,
 	categoryOf,
 	inVoice,
 	type MetricsGuild,
@@ -11,6 +12,7 @@ import {
 	type Presence,
 	presences,
 	sections,
+	weekMs,
 	weekStart,
 } from "./core.ts";
 import {
@@ -27,9 +29,7 @@ import {
 // of the message history become IDs and times in the database, and each hour
 // the complete weeks become totals.
 
-const weekMs = 7 * dayMs;
 const retention = 180 * dayMs;
-const backfillSpan = 12 * weekMs;
 const jobEvery = 60 * 60_000;
 // The most messages or threads Discord gives in one page.
 export const historyPage = 100;

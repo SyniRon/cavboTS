@@ -79,6 +79,16 @@ export const settingsQuery = queryOptions({
 	},
 });
 
+export type MetricsReport = InferResponseType<typeof api.metrics.$get, 200>;
+
+export const metricsQuery = queryOptions({
+	queryKey: ["metrics"],
+	queryFn: async () => {
+		const res = await api.metrics.$get();
+		return res.status === 200 ? res.json() : failed(res);
+	},
+});
+
 export async function saveImmuneRoles(json: {
 	version: number;
 	roleIds: string[];
