@@ -69,6 +69,11 @@ export const env = {
 	panel: panel(),
 	// The Foxhole roles are this name plus " Internal" and " External".
 	foxholeRoleBaseName: process.env.FOXHOLE_ROLE_BASE_NAME || "Verified Foxhole",
+	// A game whose Winged Aviator role is unset has its winged aviators off.
+	wingedAviatorRoleIds: {
+		Arma: process.env.WINGED_AVIATOR_ARMA_ROLE_ID || undefined,
+		DCS: process.env.WINGED_AVIATOR_DCS_ROLE_ID || undefined,
+	},
 	// The release tag, from the image build. The panel shows it.
 	version: process.env.VERSION || "dev",
 };

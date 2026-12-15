@@ -14,6 +14,7 @@ import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
 import { startPanel } from "./panel/server.ts";
+import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
 function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 	const listener = (...args: ClientEvents[Name]) =>
@@ -26,6 +27,7 @@ function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 
 for (const event of events) listen(event);
 watchGateway(client);
+hearResumedUpdates();
 
 // The panel reads the roles from discord.js's cache, which the Guilds intent
 // keeps current.

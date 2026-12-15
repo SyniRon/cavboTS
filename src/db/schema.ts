@@ -5,6 +5,7 @@ import {
 	integer,
 	jsonb,
 	pgSchema,
+	primaryKey,
 	text,
 	timestamp,
 	uuid,
@@ -158,3 +159,14 @@ export const foxholeReports = bot.table("foxhole_reports", {
 	stoppedBy: text("stopped_by"),
 	members: jsonb().$type<ReportMember[]>().notNull(),
 });
+
+// The winged aviators (GLOSSARY.md), one row per member and Winged Aviator
+// role. The bot serves one guild, so a row names no guild.
+export const wingedAviators = bot.table(
+	"winged_aviators",
+	{
+		roleId: text("role_id").notNull(),
+		memberId: text("member_id").notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.roleId, table.memberId] })],
+);

@@ -39,6 +39,7 @@ Node 26 runs the bot's `.ts` files directly (type stripping), with no build step
 - A command reply that reports an error is fixed text plus any member input it names. It never carries an error's message.
 - A migration only adds. A drop or a rename goes in a later release, since a rollback runs the previous release against the newer schema. Never edit a migration that is on `develop`.
 - Prefer ephemeral replies (`MessageFlags.Ephemeral`) for admin and management commands.
+- Commands set no default member permissions. On prod, Server Settings deny every command to everyone until a role is explicitly allowed, so Server Settings alone decide who may run a command.
 - Command reply tests read three things from a reply: the verdict marker that opens a line (✅, ❌ or ⚠️), the names it carries, and production constants for the phrases that tell cases apart. The rest of a sentence stays free to change.
 
 ## Build/deploy quirks
