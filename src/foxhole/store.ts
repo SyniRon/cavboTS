@@ -8,7 +8,7 @@ import {
 	foxholeReports,
 	type LoggedMember,
 } from "../db/schema.ts";
-import type { Editor } from "../immuneRoles.ts";
+import type { Editor } from "../roleSet.ts";
 import {
 	type ActionKind,
 	approvedRoles,

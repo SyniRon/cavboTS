@@ -18,15 +18,17 @@ import type { ReactNode } from "react";
 import { frameQuery, sessionQuery } from "./api.ts";
 import logo from "./assets/logo-m.png";
 
+// Whether the rail stands beside the page.
+export const useDesktop = () =>
+	useMediaQuery("(min-width: 48em)", true, { getInitialValueInEffect: false });
+
 // Every page's frame: the rail beside the page, or a top bar with a menu
 // under 48em. The rail shows the signed-in user once the session is known.
 export function Console({ children }: { children: ReactNode }) {
 	const { data: frame } = useSuspenseQuery(frameQuery);
 	const { data: user } = useQuery({ ...sessionQuery, enabled: false });
 	const [opened, { toggle, close }] = useDisclosure();
-	const desktop = useMediaQuery("(min-width: 48em)", true, {
-		getInitialValueInEffect: false,
-	});
+	const desktop = useDesktop();
 	const { pathname } = useLocation();
 	const mark = user ? (
 		<Link to="/" className="mark">
@@ -54,6 +56,15 @@ export function Console({ children }: { children: ReactNode }) {
 				{desktop && <div className="rail-mark">{mark}</div>}
 				{(user?.admin || user?.foxholeManager) && (
 					<nav className="rail-nav">
+						{user.admin && (
+							<NavLink
+								component={Link}
+								to="/hubs"
+								label="Hubs"
+								active={pathname.startsWith("/hubs")}
+								onClick={close}
+							/>
+						)}
 						{user.admin && (
 							<NavLink
 								component={Link}
@@ -161,9 +172,11 @@ const monthNames = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 export const monthYear = (at: Date) =>
 	`${monthNames[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 
+export const zuluDate = (at: Date) => `${at.getUTCDate()} ${monthYear(at)}`;
+
 // A time as the regiment writes it, in Zulu (GLOSSARY.md).
 export const zulu = (at: Date) =>
-	`${at.getUTCDate()} ${monthYear(at)} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
+	`${zuluDate(at)} ${String(at.getUTCHours()).padStart(2, "0")}${String(at.getUTCMinutes()).padStart(2, "0")}z`;
 
 export const Dot = ({ colour }: { colour: string | null | undefined }) => (
 	<ColorSwatch

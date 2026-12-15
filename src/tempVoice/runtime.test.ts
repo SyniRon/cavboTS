@@ -489,6 +489,82 @@ describe("the delete delay", () => {
 	});
 });
 
+describe("a hub a panel save changed", () => {
+	// Takes the save as the panel hands it over.
+	const save = (s: Awaited<ReturnType<typeof scene>>, fields: HubFields) => {
+		const [hub] = s.hubs;
+		assert.ok(hub);
+		s.runtime.applyHub({ ...hub, ...fields } as typeof hub);
+	};
+	const passed = async (t: TestContext, ms: number) => {
+		t.mock.timers.tick(ms);
+		await new Promise((resolve) => setImmediate(resolve));
+	};
+
+	it("spawns by its new settings from the next join", async (t) => {
+		const s = await scene(t);
+		save(s, { enabled: false });
+		await s.go("ana", "hub1");
+		assert.deepEqual(s.spawned(), []);
+		save(s, { baseString: "Squad" });
+		await s.go("ben", "hub1");
+		assert.deepEqual(s.names(), ["Squad - 1"]);
+	});
+
+	it("times the channels that wait against the new delay, from when each emptied", async (t) => {
+		const s = await scene(t, { deleteDelayMinutes: 5 });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+		await s.go("ana", "hub1");
+		await s.go("ana", null);
+		await passed(t, 3 * minute);
+		save(s, { deleteDelayMinutes: 10 });
+		await passed(t, 7 * minute - 1);
+		assert.deepEqual(s.spawned(), ["vc1"]);
+		save(s, { deleteDelayMinutes: 4 });
+		await passed(t, 1);
+		assert.deepEqual(s.spawned(), []);
+	});
+
+	it("spawns nothing once removed, and its channels go when they empty", async (t) => {
+		const s = await scene(t, { deleteDelayMinutes: 5 });
+		const [hub] = s.hubs;
+		assert.ok(hub);
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+		await s.go("ana", "hub1");
+		await s.go("ben", "hub1");
+		await s.go("ana", null);
+		// The panel removes the hub while a spawn from it is on the way.
+		s.before.create = async () => {
+			await s.db.delete(hubs);
+			s.runtime.removeHub(hub);
+		};
+		await s.go("cat", "hub1");
+		assert.ok((await s.rows()).includes("vc3:3"));
+		await passed(t, 1);
+		assert.deepEqual(s.spawned(), ["vc2", "vc3"]);
+		await s.go("ben", null);
+		await s.go("cat", null);
+		assert.deepEqual(s.spawned(), []);
+		await s.go("ana", "hub1");
+		assert.deepEqual(s.spawned(), []);
+		assert.deepEqual(s.errors(), []);
+	});
+
+	it("reports its live channels, and its last failure until a spawn succeeds", async (t) => {
+		const s = await scene(t);
+		const status = () => s.runtime.status(s.hubs[0]?.id ?? 0);
+		s.before.create = () => {
+			throw categoryCap();
+		};
+		await s.go("ana", "hub1");
+		assert.equal(status().failure?.cause, "full");
+		assert.equal(status().spawned, 0);
+		s.before.create = undefined;
+		await s.go("ben", "hub1");
+		assert.deepEqual(status(), { spawned: 1, failure: undefined });
+	});
+});
+
 describe("the restart sweep", () => {
 	it("tracks the recorded channels that are in use and deletes the rest", async (t) => {
 		const s = await scene(t);

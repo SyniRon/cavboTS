@@ -1,7 +1,8 @@
-import { ChannelType, type Guild, Routes } from "discord.js";
+import { ChannelType, type Guild, Routes, Status } from "discord.js";
 import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
+import { createHubs, type HubChannel } from "./hubs.ts";
 import { createTempVoice } from "./runtime.ts";
 
 const available = () => {
@@ -48,3 +49,43 @@ export const tempVoice = createTempVoice(db, {
 		await channel.send({ content, allowedMentions: { users: [memberId] } });
 	},
 });
+
+const typeOf = (type: ChannelType): HubChannel["type"] =>
+	type === ChannelType.GuildVoice
+		? "voice"
+		: type === ChannelType.GuildCategory
+			? "category"
+			: "other";
+
+export const hubs = createHubs(
+	db,
+	{
+		guild() {
+			const guild = available();
+			return (
+				guild && {
+					connected: guild.shard.status === Status.Ready,
+					maxBitrate: guild.maximumBitrate,
+					channels: guild.channels.cache.mapValues((channel) => ({
+						name: channel.name,
+						type: typeOf(channel.type),
+						parentId: channel.parentId,
+					})),
+				}
+			);
+		},
+		create: async ({ parentId, ...channel }) => {
+			const created = await required().channels.create({
+				...channel,
+				type: ChannelType.GuildVoice,
+				parent: parentId,
+			});
+			return created.id;
+		},
+		rename: async (channelId, name, reason) =>
+			required().channels.edit(channelId, { name, reason }),
+		delete: async (channelId, reason) =>
+			required().channels.delete(channelId, reason),
+	},
+	tempVoice,
+);

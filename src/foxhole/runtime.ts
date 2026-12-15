@@ -1,6 +1,6 @@
 import type { Database } from "../db/index.ts";
-import type { Editor } from "../immuneRoles.ts";
 import { log } from "../log.ts";
+import type { Editor } from "../roleSet.ts";
 import {
 	type ActionSpec,
 	actionName,

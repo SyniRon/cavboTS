@@ -52,18 +52,22 @@ export const warnings = bot.table("warnings", {
 		.defaultNow(),
 });
 
-// The immune roles (GLOSSARY.md), in one row that the panel's first save
-// writes. No row is no immune roles at version 0. A save names the version
-// its form loaded at, so a save from a stale form changes nothing.
-export const immuneRoles = bot.table(
-	"immune_roles",
-	{
-		one: boolean().primaryKey().default(true),
-		roleIds: jsonb("role_ids").$type<string[]>().notNull(),
-		version: integer().notNull(),
-	},
-	(table) => [check("immune_roles_one_row", sql`${table.one}`)],
-);
+// A set of roles for the whole server (src/roleSet.ts), in one row that the
+// panel's first save writes. No row is no roles at version 0. A save names the
+// version its form loaded at, so a save from a stale form changes nothing.
+const roleSet = (name: string) =>
+	bot.table(
+		name,
+		{
+			one: boolean().primaryKey().default(true),
+			roleIds: jsonb("role_ids").$type<string[]>().notNull(),
+			version: integer().notNull(),
+		},
+		(table) => [check(`${name}_one_row`, sql`${table.one}`)],
+	);
+
+export const immuneRoles = roleSet("immune_roles");
+export const moderatorRoles = roleSet("moderator_roles");
 
 // The rank roles and the Discharged role (GLOSSARY.md), in one row that the
 // panel's first save writes. No row is the role IDs in code at version 0. A
@@ -83,16 +87,32 @@ export type Change = { before: unknown; after: unknown };
 
 // One row per panel save (GLOSSARY.md, Change log), written in the save's
 // transaction. The diff is keyed by field, as the Go panel's was.
-export const changeLog = bot.table("change_log", {
-	id: integer().primaryKey().generatedAlwaysAsIdentity(),
-	forumUserId: integer("forum_user_id").notNull(),
-	forumUsername: text("forum_username").notNull(),
-	at: timestamp({ withTimezone: true }).notNull().defaultNow(),
-	action: text()
-		.$type<"immune_roles" | "rank_roles" | "foxhole_group">()
-		.notNull(),
-	diff: jsonb().$type<Record<string, Change>>().notNull(),
-});
+export const changeLog = bot.table(
+	"change_log",
+	{
+		id: integer().primaryKey().generatedAlwaysAsIdentity(),
+		// The hub of a hub's save, its removal included. No foreign key, since a
+		// removed hub keeps its change log.
+		hubId: integer("hub_id"),
+		forumUserId: integer("forum_user_id").notNull(),
+		forumUsername: text("forum_username").notNull(),
+		at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+		action: text()
+			.$type<
+				| "immune_roles"
+				| "moderator_roles"
+				| "rank_roles"
+				| "foxhole_group"
+				| "create_hub"
+				| "register_hub"
+				| "update_hub"
+				| "remove_hub"
+			>()
+			.notNull(),
+		diff: jsonb().$type<Record<string, Change>>().notNull(),
+	},
+	(table) => [index("change_log_hub_id_id").on(table.hubId, table.id)],
+);
 
 // The Foxhole group (GLOSSARY.md), in one row that the panel's first save
 // writes. No row is group 323 at version 0.

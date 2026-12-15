@@ -19,8 +19,8 @@ import {
 import { eq } from "drizzle-orm";
 import { type Database, db } from "../db/index.ts";
 import { warnings } from "../db/schema.ts";
-import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
+import { immuneRoles, readRoleSet } from "../roleSet.ts";
 import { mayUseCommand } from "./commandPermissions.ts";
 import type { Command } from "./types.ts";
 
@@ -134,7 +134,7 @@ export async function runWarn(
 ) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	const user = interaction.options.getUser("member", true);
-	const { roleIds } = await readImmuneRoles(database);
+	const { roleIds } = await readRoleSet(database, immuneRoles);
 	const refusal = refusalFor(
 		user,
 		interaction.options.getMember("member"),

@@ -9,6 +9,7 @@ import {
 import {
 	foxholeQuery,
 	frameQuery,
+	hubsQuery,
 	metricsQuery,
 	queryClient,
 	sessionQuery,
@@ -16,6 +17,8 @@ import {
 } from "./api.ts";
 import { Console } from "./console.tsx";
 import { Foxhole } from "./foxhole.tsx";
+import { AddHub } from "./hubAdd.tsx";
+import { FirstHub, Hubs, Moderators, PickedHub, RemovedHub } from "./hubs.tsx";
 import { Metrics } from "./metrics.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
@@ -53,7 +56,7 @@ const landingRoute = createRoute({
 	getParentRoute: () => sessionRoute,
 	path: "/",
 	beforeLoad: ({ context }) => {
-		if (context.session.admin) throw redirect({ to: "/settings" });
+		if (context.session.admin) throw redirect({ to: "/hubs" });
 		if (context.session.foxholeManager) throw redirect({ to: "/foxhole" });
 	},
 	component: NoAccess,
@@ -65,6 +68,49 @@ const settingsRoute = createRoute({
 	// Fresh on every load, Try again included.
 	loader: ({ context }) => context.queryClient.fetchQuery(settingsQuery),
 	component: Settings,
+});
+
+const hubsRoute = createRoute({
+	getParentRoute: () => sessionRoute,
+	path: "/hubs",
+	// Fresh on every pick from the list too, since Discord changes under it.
+	shouldReload: true,
+	loader: ({ context }) => context.queryClient.fetchQuery(hubsQuery),
+	component: Hubs,
+});
+
+const firstHubRoute = createRoute({
+	getParentRoute: () => hubsRoute,
+	path: "/",
+	component: FirstHub,
+});
+
+const addHubRoute = createRoute({
+	getParentRoute: () => hubsRoute,
+	path: "/new",
+	component: AddHub,
+});
+
+const moderatorsRoute = createRoute({
+	getParentRoute: () => hubsRoute,
+	path: "/moderators",
+	component: Moderators,
+});
+
+const hubRoute = createRoute({
+	getParentRoute: () => hubsRoute,
+	path: "/$hubId",
+	component: function HubPage() {
+		return <PickedHub {...hubRoute.useParams()} />;
+	},
+});
+
+const removedHubRoute = createRoute({
+	getParentRoute: () => hubsRoute,
+	path: "/removed/$hubId",
+	component: function RemovedHubPage() {
+		return <RemovedHub {...removedHubRoute.useParams()} />;
+	},
 });
 
 const foxholeRoute = createRoute({
@@ -86,6 +132,13 @@ export const router = createRouter({
 		signinRoute,
 		sessionRoute.addChildren([
 			landingRoute,
+			hubsRoute.addChildren([
+				firstHubRoute,
+				addHubRoute,
+				moderatorsRoute,
+				hubRoute,
+				removedHubRoute,
+			]),
 			settingsRoute,
 			foxholeRoute,
 			metricsRoute,

@@ -1,7 +1,6 @@
-import { type ArkErrors, type } from "arktype";
+import { type } from "arktype";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { validator } from "hono/validator";
 import type { searchRosterByPosition } from "../cavApi.ts";
 import type { Database } from "../db/index.ts";
 import {
@@ -43,6 +42,7 @@ import {
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
 import { editor } from "./auth.ts";
+import { json } from "./body.ts";
 import type { PanelEnv } from "./server.ts";
 
 // The Foxhole page's API (GLOSSARY.md "Foxhole roles"), mounted at
@@ -87,12 +87,6 @@ const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
 const NoteBody = type({ before: "string", note: "string" });
 const ApprovalsBody = type({ op: "'approve' | 'clear'", memberIds: Ids });
 const StopBody = type({ reportId: "number.integer" });
-
-const json = <T>(check: (value: unknown) => T | ArkErrors) =>
-	validator("json", (value, c) => {
-		const body = check(value);
-		return body instanceof type.errors ? c.json({}, 400) : body;
-	});
 
 const count = <T>(items: readonly T[], keep: (item: T) => boolean) =>
 	items.filter(keep).length;
