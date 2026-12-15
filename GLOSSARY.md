@@ -394,9 +394,9 @@ record is never touched.
 _Avoid_: adoption, orphan sweep, recovery, reap, resync.
 
 **Spawn in flight**:
-A spawned channel from the moment Discord confirms its create until its row
-write or compensating delete finishes. A restart sweep that overlaps this
-interval leaves the channel alone.
+A spawned channel from the moment Discord confirms its create until the bot
+sees the creator inside, or finishes its compensating delete. A restart sweep
+that overlaps this interval leaves the channel alone.
 _Avoid_: pending spawn, unsettled channel, protected channel, marked
 channel.
 

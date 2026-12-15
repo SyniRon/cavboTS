@@ -123,7 +123,7 @@ export function channelName(baseString: string, number: number) {
 }
 
 export function createTempVoice(db: Database, discord: VoiceDiscord) {
-	// By hub channel ID. Read from the database once, at startup.
+	// By hub channel ID.
 	const hubs = new Map<string, Hub>();
 	// Every spawned channel the bot tracks, by channel ID.
 	const channels = new Map<string, SpawnedChannel>();
@@ -176,7 +176,8 @@ export function createTempVoice(db: Database, discord: VoiceDiscord) {
 		return number;
 	}
 
-	// A row that stays goes at the next restart sweep.
+	// A row that stays goes after the next restart, whose sweep finds its channel
+	// gone.
 	const deleteRow = (channelId: string) =>
 		db
 			.delete(spawnedChannels)
@@ -369,17 +370,6 @@ export function createTempVoice(db: Database, discord: VoiceDiscord) {
 
 	// The restart sweep (GLOSSARY.md).
 	async function sweep() {
-		let rows: (typeof spawnedChannels.$inferSelect)[];
-		try {
-			rows = await db.select().from(spawnedChannels);
-		} catch (err) {
-			log.error("restart_sweep_failed", { err });
-			return;
-		}
-		// A channel already tracked may have lost its row since the read, and
-		// what the bot holds of it is newer.
-		for (const { channelId, hubId, number } of rows)
-			if (!channels.has(channelId)) channels.set(channelId, { hubId, number });
 		const found = channels.size;
 		for (const [channelId, channel] of [...channels]) {
 			const guild = discord.guild();
@@ -396,12 +386,16 @@ export function createTempVoice(db: Database, discord: VoiceDiscord) {
 	}
 
 	return {
-		// Runs once, before login. A failure must stop the bot, since a bot with
-		// no hubs would ignore every join.
-		async loadHubs() {
+		// Runs once, before login, so the first join already sees each hub and
+		// each number in use. A failure must stop the bot.
+		async load() {
 			for (const hub of await db.select().from(hubsTable))
 				hubs.set(hub.channelId, hub);
-			log.info("hubs_loaded", { count: hubs.size });
+			for (const { channelId, ...row } of await db
+				.select()
+				.from(spawnedChannels))
+				channels.set(channelId, row);
+			log.info("hubs_loaded", { hubs: hubs.size, channels: channels.size });
 		},
 
 		// The voice events between two gateway sessions are lost, so each new
@@ -426,6 +420,13 @@ export function createTempVoice(db: Database, discord: VoiceDiscord) {
 			to: string | null,
 		) {
 			const unseen = unseenJoins.delete(memberId);
+			// discord.js forgets the voice state of a member who leaves the server.
+			// Their voice event can come after that, and then names no channel.
+			if (!from && !to)
+				for (const [channelId, channel] of [...channels]) {
+					if (channel.arriving === memberId) channel.arriving = undefined;
+					await checkEmpty(channelId);
+				}
 			// Mute, deafen and stream changes move nobody.
 			if (from === to && !unseen) return;
 

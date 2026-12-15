@@ -73,7 +73,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 // A database that cannot be reached, migrated or read stops the bot before login.
 await migrateDatabase();
-await tempVoice.loadHubs();
+await tempVoice.load();
 if (env.panel)
 	panel = await startPanel({
 		config: env.panel,

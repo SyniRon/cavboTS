@@ -115,7 +115,7 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 				told.push(`${channelId} ${content}`);
 			},
 		});
-		await runtime.loadHubs();
+		await runtime.load();
 		s.runtime = runtime;
 	};
 	const s = {
@@ -246,6 +246,16 @@ describe("a join to a hub", () => {
 		const s = await scene(t);
 		s.before.moveAnswer = () => s.go("ana", null);
 		await s.go("ana", "hub1");
+		assert.deepEqual(s.spawned(), []);
+		assert.deepEqual(await s.rows(), []);
+	});
+
+	it("deletes the channel of a member who leaves the server", async (t) => {
+		const s = await scene(t);
+		await s.go("ana", "hub1");
+		// discord.js drops their voice state ahead of the voice event.
+		s.voice.delete("ana");
+		await s.go("ana", null);
 		assert.deepEqual(s.spawned(), []);
 		assert.deepEqual(await s.rows(), []);
 	});
@@ -468,6 +478,7 @@ describe("the delete delay", () => {
 			.insert(spawnedChannels)
 			.values({ channelId: "vc9", hubId: s.hubs[0]?.id, number: 1 });
 		s.channels.set("vc9", { parentId: "category" });
+		await s.start();
 		await s.runtime.guildAvailable();
 		await passed(t, 3 * minute);
 		await s.runtime.guildAvailable();
@@ -492,6 +503,7 @@ describe("the restart sweep", () => {
 		for (const id of ["vc-used", "vc-empty", "vc-hubless", "vc-by-hand"])
 			s.channels.set(id, { parentId: "category" });
 		s.voice.set("ana", { channelId: "vc-used" });
+		await s.start();
 		await s.runtime.guildAvailable();
 		assert.deepEqual(s.spawned(), ["vc-used", "vc-by-hand"]);
 		assert.deepEqual(await s.rows(), ["vc-used:1"]);
@@ -499,6 +511,16 @@ describe("the restart sweep", () => {
 		assert.deepEqual(s.names(), ["Area 1 - 2"]);
 		await s.go("ana", null);
 		assert.ok(!s.spawned().includes("vc-used"));
+	});
+
+	it("keeps the recorded numbers from a member who joins during it", async (t) => {
+		const s = await scene(t);
+		await s.go("ana", "hub1");
+		await s.start();
+		const swept = s.runtime.guildAvailable();
+		await s.go("ben", "hub1");
+		await swept;
+		assert.deepEqual(s.names(), ["Area 1 - 1", "Area 1 - 2"]);
 	});
 
 	it("finds what changed while the gateway was away", async (t) => {
