@@ -394,20 +394,11 @@ record is never touched.
 _Avoid_: adoption, orphan sweep, recovery, reap, resync.
 
 **Spawn in flight**:
-A spawned channel from the moment Discord confirms its create until its row
-write or compensating delete finishes. A restart sweep that overlaps this
-interval leaves the channel alone until that sweep also finishes.
+A spawned channel from the moment Discord confirms its create until the bot
+sees the creator inside, or finishes its compensating delete. A restart sweep
+that overlaps this interval leaves the channel alone.
 _Avoid_: pending spawn, unsettled channel, protected channel, marked
 channel.
-
-**Stale voice state**:
-The bot's record of which channel a member is in, or of who is in a spawned
-channel, at a moment when Discord has already reported a change the bot has
-not yet applied. Discord reports changes in order; the bot applies them in
-no fixed order, so the record can lag. Before it creates, moves or deletes,
-the bot checks Discord's current state and goes ahead only if the record it
-decided on still holds at that check.
-_Avoid_: stale event, out-of-order event, late event, race.
 
 **Ownership notice**:
 The bot message in a spawned channel's text chat that names the current
