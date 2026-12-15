@@ -313,17 +313,19 @@ describe("winged aviators", () => {
 		assert.deepEqual(sc.changes(), []);
 	});
 
-	it("a hand removal during a discharge check ends the status", async (t) => {
-		const sc = await scene(t);
-		await sc.seed("u1");
-		sc.milpac("u1", discharged);
-		const release = sc.holdMilpac("u1");
-		const check = sc.update("u1", [arma, rank], [arma]);
-		const removal = sc.update("u1", [arma], []);
-		release();
-		await Promise.all([check, removal]);
-		assert.deepEqual(sc.changes(), []);
-		assert.deepEqual(await sc.aviators(), []);
+	it("a hand removal during a milpac check ends the status and stays", async (t) => {
+		for (const position of [discharged, active]) {
+			const sc = await scene(t);
+			await sc.seed("u1");
+			sc.milpac("u1", position);
+			const release = sc.holdMilpac("u1");
+			const check = sc.update("u1", [arma, rank], [arma]);
+			const removal = sc.update("u1", [arma], []);
+			release();
+			await Promise.all([check, removal]);
+			assert.deepEqual(sc.changes(), []);
+			assert.deepEqual(await sc.aviators(), []);
+		}
 	});
 
 	it("a retirement or a failed milpac read leaves the role as it is", async (t) => {
@@ -387,7 +389,7 @@ describe("winged aviators", () => {
 		]);
 
 		// The hourly pass: a read that fails changes nothing, and a holder whose
-		// grant event discord.js dropped on a resume is recorded.
+		// grant was missed is recorded.
 		sc.list.set("missed", [arma]);
 		sc.milpac("missed", discharged);
 		sc.list.set("holder", [arma]);
@@ -421,7 +423,6 @@ describe("winged aviators", () => {
 		sc.runtime.start();
 		await new Promise((resolve) => setImmediate(resolve));
 
-		sc.list.set("removed", []);
 		await sc.update("removed", [arma], []);
 		release();
 		await blocked;

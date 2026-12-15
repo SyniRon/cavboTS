@@ -60,8 +60,8 @@ export type AviatorDiscord = {
 	// with the bot connected. A pass over a list still arriving would find
 	// nobody in the server.
 	members(): ReadonlyMap<string, readonly string[]> | undefined;
-	// The member's roles now, or undefined when they aren't in the server. A
-	// pass reads them at each member, since its member list ages as it runs.
+	// The member's roles now, or undefined when they aren't in the server.
+	// Each decision reads them as it runs, since a caller's roles may be stale.
 	roles(memberId: string): readonly string[] | undefined;
 	milpac(discordId: string): Promise<Pick<Milpac, "primary"> | LookupMiss>;
 	sleep(ms: number): Promise<void>;
@@ -119,6 +119,15 @@ function createGameAviators(
 	// the role, until the update it causes arrives. That update is no hand
 	// edit, so a removal for a discharge doesn't end the status.
 	const moving = new Map<string, boolean>();
+	// Per member, the updates that move the role and still wait their turn.
+	// discord.js's cache already shows their move, so a check that finds one
+	// leaves the decision to it.
+	const queuedMoves = new Map<string, number>();
+	function countMove(id: string, by: 1 | -1) {
+		const n = (queuedMoves.get(id) ?? 0) + by;
+		if (n) queuedMoves.set(id, n);
+		else queuedMoves.delete(id);
+	}
 	const row = (id: string) =>
 		and(eq(wingedAviators.roleId, roleId), eq(wingedAviators.memberId, id));
 	const fields = (id: string) => ({ discord_id: id, role: game.roleName });
@@ -201,13 +210,11 @@ function createGameAviators(
 	}
 
 	// Makes the role follow the milpac. A read that fails changes nothing,
-	// and a change Discord refuses waits for the next check. The roles are
-	// read after the milpac, so a hand edit queued meanwhile is not taken for
-	// the bot's own change.
+	// and a change Discord refuses waits for the next check.
 	async function check(id: string, giveReason: string) {
 		const read = await readMilpac(id);
 		const roles = discord.roles(id);
-		if (read === "unread" || !roles) return;
+		if (read === "unread" || !roles || queuedMoves.has(id)) return;
 		const holds = roles.includes(roleId);
 		const discharged = read === "discharged";
 		if (discharged && holds) await setRole(id, false, reasons.discharge);
@@ -279,14 +286,17 @@ function createGameAviators(
 		// removed by hand ends the status. Any other role change on a winged
 		// aviator reads their milpac again: the forum moves their roles on a
 		// discharge and on a re-enlistment.
-		memberUpdated: (
+		memberUpdated(
 			id: string,
 			before: readonly string[],
 			after: readonly string[],
-		) =>
-			serial(id, async () => {
-				const held = before.includes(roleId);
-				const holds = after.includes(roleId);
+		) {
+			const held = before.includes(roleId);
+			const holds = after.includes(roleId);
+			const moves = held !== holds;
+			if (moves) countMove(id, 1);
+			return serial(id, async () => {
+				if (moves) countMove(id, -1);
 				if (ownChange(id, held, holds)) return;
 				let aviator = await isAviator(id);
 				if (holds && !aviator) {
@@ -298,7 +308,8 @@ function createGameAviators(
 				}
 				if (aviator && !sameRoles(before, after))
 					await check(id, reasons.reEnlist);
-			}),
+			});
+		},
 
 		// /winged-aviator add. A member with no discharge gets the role, and
 		// becomes a winged aviator only if Discord gives it. One whose milpac
