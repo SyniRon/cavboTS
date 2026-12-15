@@ -215,8 +215,9 @@ export function createMetrics(db: Database, discord: MetricsDiscord) {
 					(await attempt("metrics_backfill_failed", backfill)) ?? false;
 			if (stopped) return;
 			await attempt("metrics_rollup_failed", rollUp);
-			// On the hour, so a week that just ended has its totals at once.
-			await discord.sleep(jobEvery - (Date.now() % jobEvery));
+			// Just past the hour, so a week that ended has its totals at once. A
+			// timer can fire a millisecond early.
+			await discord.sleep(jobEvery - (Date.now() % jobEvery) + 1000);
 		}
 	}
 

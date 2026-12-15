@@ -2,7 +2,7 @@ import { Tooltip, VisuallyHidden } from "@mantine/core";
 import { type PointerEvent, type ReactNode, useState } from "react";
 import { monthYear } from "./console.tsx";
 
-// The Metrics page's charts, drawn as SVG that scales to its block's width.
+// The Metrics page's charts.
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const pad = (hour: number) => String(hour).padStart(2, "0");
@@ -213,7 +213,7 @@ export function VoiceByHour({ slots }: { slots: (number | null)[] }) {
 										value === null
 											? undefined
 											: {
-													background: `rgb(235 199 41 / ${(0.08 + 0.92 * shade).toFixed(2)})`,
+													background: `color-mix(in srgb, var(--gold) ${Math.round(8 + 92 * shade)}%, transparent)`,
 												}
 									}
 									data-tip={

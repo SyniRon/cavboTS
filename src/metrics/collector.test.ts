@@ -387,8 +387,8 @@ it("rolls up the complete weeks that still have all their rows, then again on th
 			channel_id: "loose",
 		});
 	await metrics.guildAvailable();
-	// The next pass is on the hour, from 1530z.
-	assert.equal(await passed(), 30 * 60_000);
+	// The next pass is a second past the hour, from 1530z.
+	assert.equal(await passed(), 30 * 60_000 + 1000);
 
 	const weeks = await db
 		.select()
