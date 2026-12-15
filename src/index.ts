@@ -60,11 +60,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
 		log.info("shutting_down", { signal });
 		panel?.close();
-		// Docker kills the bot after 10 s, so a database that is down must not
-		// hold the rest of the stop.
-		await Promise.race([metrics.stop(), sleep(5000)]);
+		// Docker kills the bot after 10 s, so a database that hangs must not hold
+		// the stop until the flush to Sentry is lost.
+		await Promise.race([metrics.stop(), sleep(3000)]);
 		await client.destroy();
-		await db.$client.end();
+		await db.$client.end({ timeout: 3 });
 		await flush(2000);
 		process.exit(0);
 	});

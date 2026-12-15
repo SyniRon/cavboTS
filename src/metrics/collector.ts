@@ -30,7 +30,7 @@ import {
 const weekMs = 7 * dayMs;
 const retention = 180 * dayMs;
 const backfillSpan = 12 * weekMs;
-export const jobEvery = 60 * 60_000;
+const jobEvery = 60 * 60_000;
 // The most messages or threads Discord gives in one page.
 export const historyPage = 100;
 
