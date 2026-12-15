@@ -1150,7 +1150,7 @@ describe("a rename", () => {
 
 describe("a lock", () => {
 	// ana owns vc1 with ben inside, and cam is outside with the role the category
-	// lets in.
+	// lets in. The hub's own channel has no overwrites, so it is open to all.
 	async function lockable(t: TestContext, fields: HubFields = {}) {
 		const s = await scene(t, {
 			lockingAllowed: true,
@@ -1168,11 +1168,9 @@ describe("a lock", () => {
 			staff: ["staff"],
 			stranger: [],
 		});
-		const source =
-			fields.permissionSource === "hub_channel" ? "hub1" : "category";
 		s.channels.set(
-			source,
-			channelOf("Source", source === "hub1" ? "category" : null, [
+			"category",
+			channelOf("A/3-7", null, [
 				overwrite("everyone", 0n, Connect | ViewChannel),
 				overwrite("cav", Connect | ViewChannel),
 			]),
