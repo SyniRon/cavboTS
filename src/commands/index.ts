@@ -10,6 +10,7 @@ import milpac from "./milpac.ts";
 import ping from "./ping.ts";
 import s6ItCheck from "./s6ItCheck.ts";
 import type { Command } from "./types.ts";
+import { voiceLock, voiceUnlock } from "./voiceLock.ts";
 import voiceRename from "./voiceRename.ts";
 import warn from "./warn.ts";
 import wingedAviator from "./wingedAviator.ts";
@@ -30,7 +31,9 @@ export const commands: Command[] = [
 	milpac,
 	ping,
 	s6ItCheck,
+	voiceLock,
 	voiceRename,
+	voiceUnlock,
 	warn,
 	wingedAviator,
 	zulu,

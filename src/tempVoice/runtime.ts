@@ -1,5 +1,6 @@
 import {
 	DiscordAPIError,
+	type OverwriteType,
 	RateLimitError,
 	RESTJSONErrorCodes,
 	userMention,
@@ -10,11 +11,12 @@ import { hubs as hubsTable, spawnedChannels } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { type RankLadder, readRankLadder } from "../rankLadder.ts";
 import { moderatorRoles, readRoleSet } from "../roleSet.ts";
+import { admits, lockOverwrites, type Overwrite } from "./locks.ts";
 import { suggestNames } from "./names.ts";
 
 // Temporary voice channels (GLOSSARY.md): a join to a hub creates a spawned
 // channel and moves the member into it, and an empty one is deleted. While it
-// lives it has an owner, by the handover rule, who may rename it.
+// lives it has an owner, by the handover rule, who may rename and lock it.
 //
 // discord.js puts each gateway event in its cache and then emits it, in
 // order. So the cache is the one record of who is where, and each decision
@@ -22,8 +24,27 @@ import { suggestNames } from "./names.ts";
 
 // What the bot reads of a guild, in the shape of discord.js's Guild.
 export type VoiceGuild = {
+	id: string;
 	channels: {
-		cache: ReadonlyMap<string, { name: string; parentId: string | null }>;
+		cache: ReadonlyMap<
+			string,
+			{
+				name: string;
+				parentId: string | null;
+				// A thread has none.
+				permissionOverwrites?: {
+					cache: ReadonlyMap<
+						string,
+						{
+							id: string;
+							type: OverwriteType;
+							allow: { bitfield: bigint };
+							deny: { bitfield: bigint };
+						}
+					>;
+				};
+			}
+		>;
 	};
 	voiceStates: { cache: ReadonlyMap<string, { channelId: string | null }> };
 	// Holds at least every member in voice.
@@ -51,8 +72,22 @@ export type VoiceDiscord = {
 	move(memberId: string, channelId: string): Promise<unknown>;
 	rename(channelId: string, name: string, reason: string): Promise<unknown>;
 	delete(channelId: string, reason: string): Promise<unknown>;
-	// Posts in a channel's text chat, pinging this member alone.
-	tell(channelId: string, memberId: string, content: string): Promise<unknown>;
+	// Replaces a channel's whole overwrite list, in Discord and in the cache.
+	setOverwrites(
+		channelId: string,
+		overwrites: readonly Overwrite[],
+		reason: string,
+	): Promise<unknown>;
+	// Lets a member connect, and keeps the rest of their overwrite.
+	admit(channelId: string, memberId: string, reason: string): Promise<unknown>;
+	// False for someone who is not in the server.
+	sees(channelId: string, memberId: string): boolean;
+	// Posts in a channel's text chat, pinging these members alone.
+	tell(
+		channelId: string,
+		memberIds: readonly string[],
+		content: string,
+	): Promise<unknown>;
 	// Posts in a channel's text chat, pinging nobody, with a button for each
 	// suggested name.
 	announce(
@@ -60,14 +95,20 @@ export type VoiceDiscord = {
 		content: string,
 		suggestions: readonly string[],
 	): Promise<unknown>;
+	// Posts a lock notice with its controls, pinging nobody, and returns its
+	// message ID.
+	postLockNotice(channelId: string, content: string): Promise<string>;
+	// Edits a lock notice and takes its controls away.
+	closeLockNotice(
+		channelId: string,
+		messageId: string,
+		content: string,
+	): Promise<unknown>;
 };
 
 export type Hub = typeof hubsTable.$inferSelect;
 
-type SpawnedChannel = {
-	hubId: number | null;
-	number: number;
-	ownerId: string | null;
+type SpawnedChannel = Omit<typeof spawnedChannels.$inferSelect, "channelId"> & {
 	// The member the bot is moving in, from the create until a voice event
 	// shows them inside. Meanwhile the channel counts as neither empty nor gone,
 	// since Discord's answer to a call can come before the event it causes.
@@ -75,6 +116,8 @@ type SpawnedChannel = {
 	// Its hub's delete delay, while the channel is empty.
 	wait?: { emptiedAt: number; timer: NodeJS.Timeout };
 	deleting?: boolean;
+	// The last of the changes to who can join, see inAccessTurn.
+	access?: Promise<unknown>;
 };
 
 // Why a hub's spawn failed, as the log names it.
@@ -125,13 +168,51 @@ function ownershipNotice(
 	return `${line} and ${renameHint}${suggests ? ` ${buttonHint}` : ""}.`;
 }
 
-// Why a rename was refused, which /voice-rename words.
-export type RenameRefusal =
-	| { refused: "no_voice" | "not_allowed" | "gone" }
+export const lockedChannel = "locked this channel";
+export const unlockedChannel = "unlocked this channel";
+
+export const mentions = (memberIds: readonly string[]) =>
+	memberIds.map((id) => userMention(id)).join(", ");
+
+// Who runs a command or presses a button.
+export type Invoker = { id: string; username: string };
+
+// Why a member may not change a spawned channel.
+export type VoiceRefusal =
+	| { refused: "no_voice" | "gone" }
 	| { refused: "not_spawned"; channelId: string }
-	| { refused: "not_owner"; ownerId: string | null }
+	| { refused: "not_owner"; ownerId: string | null };
+type DiscordRefusal =
+	| { refused: "gone" }
 	| { refused: "rate_limited"; until: Date }
 	| { refused: "discord"; cause: SpawnFailure };
+
+export type RenameRefusal =
+	| VoiceRefusal
+	| DiscordRefusal
+	| { refused: "not_allowed" };
+export type LockRefusal =
+	| VoiceRefusal
+	| DiscordRefusal
+	| {
+			refused:
+				| "not_allowed"
+				| "already_locked"
+				| "not_locked"
+				// The hub is gone or broken, so its permissions can't be copied back.
+				| "no_source"
+				// The lock notice's own rule.
+				| "not_locker";
+	  };
+
+// What a let-in did with each member picked.
+export type LetIn = {
+	letIn: string[];
+	skipped: { id: string; why: "bot" | "guest" | "cannot_see" }[];
+	failed: string[];
+	// False when the new guests got no ping.
+	told: boolean;
+};
 
 const codeOf = (err: unknown) =>
 	err instanceof DiscordAPIError ? err.code : undefined;
@@ -201,12 +282,15 @@ export function createTempVoice(
 	let unseenJoins = new Set<string>();
 	// Each hub's last spawn failure, until a spawn from it succeeds.
 	const lastFailure = new Map<number, { at: Date; cause: SpawnFailure }>();
-	// The hubs whose last create, delete or rename failed. Only the first failure of a
+	// The hubs whose last call of each kind failed. Only the first failure of a
 	// streak is an ERROR, so a hub that stays broken pages once.
 	const failing = {
 		create: new Set<number | null>(),
 		delete: new Set<number | null>(),
 		rename: new Set<number | null>(),
+		// And unlock.
+		lock: new Set<number | null>(),
+		guest_add: new Set<number | null>(),
 	};
 
 	function logFailure(
@@ -221,19 +305,16 @@ export function createTempVoice(
 
 	// Logs a change to a channel that Discord refused.
 	function changeRefused(
-		what: "delete" | "rename",
+		what: Exclude<keyof typeof failing, "create">,
 		channelId: string,
 		hubId: number | null,
 		err: unknown,
+		more: Record<string, unknown> = {},
 	) {
-		if (changeFault(err))
-			logFailure(what, hubId, { channel_id: channelId, err });
+		const fields = { channel_id: channelId, ...more, err };
+		if (changeFault(err)) logFailure(what, hubId, fields);
 		else
-			log.warn(`spawned_channel_${what}_refused`, {
-				channel_id: channelId,
-				hub_id: hubId,
-				err,
-			});
+			log.warn(`spawned_channel_${what}_refused`, { hub_id: hubId, ...fields });
 	}
 
 	const hubById = (id: number | null) =>
@@ -285,12 +366,14 @@ export function createTempVoice(
 			}
 		});
 
-	// Stores a channel with its owner. A write that fails leaves the channel
-	// tracked, but a restart then loses it unless a handover stores it first.
+	// Stores a channel with its owner and its lock. A write that fails leaves the
+	// channel tracked, but a restart then loses what it held unless a later write
+	// stores it first.
 	const saveRow = (channelId: string, channel: SpawnedChannel) =>
 		inTurn(async () => {
 			if (!channels.has(channelId)) return;
-			const { hubId, number, ownerId } = channel;
+			const { hubId, number, ownerId, lockedBy, lockNoticeId } = channel;
+			const changes = { ownerId, lockedBy, lockNoticeId };
 			try {
 				await db
 					.insert(spawnedChannels)
@@ -299,11 +382,11 @@ export function createTempVoice(
 						// The hub may have been removed since the join.
 						hubId: hubById(hubId) ? hubId : null,
 						number,
-						ownerId,
+						...changes,
 					})
 					.onConflictDoUpdate({
 						target: spawnedChannels.channelId,
-						set: { ownerId },
+						set: changes,
 					});
 			} catch (err) {
 				log.error("spawned_channel_not_recorded", {
@@ -518,7 +601,7 @@ export function createTempVoice(
 		lastFailure.set(hub.id, { at: new Date(), cause });
 		if (!inChannel(memberId, hub.channelId)) return;
 		await discord
-			.tell(hub.channelId, memberId, failureText(memberId, cause))
+			.tell(hub.channelId, [memberId], failureText(memberId, cause))
 			.catch((err: unknown) =>
 				log.warn("spawn_failure_not_told", {
 					hub_id: hub.id,
@@ -565,6 +648,8 @@ export function createTempVoice(
 			hubId: hub.id,
 			number,
 			ownerId: ladder.cavMember(rolesOf(memberId)) ? memberId : null,
+			lockedBy: null,
+			lockNoticeId: null,
 			arriving: memberId,
 		};
 		channels.set(channelId, channel);
@@ -606,6 +691,217 @@ export function createTempVoice(
 		await recordCreate(channelId, channel);
 	}
 
+	const moderatorRolesOf = async ({ hubId }: SpawnedChannel) => [
+		...(await readRoleSet(db, moderatorRoles)).roleIds,
+		...(hubById(hubId)?.moderatorRoleIds ?? []),
+	];
+
+	const holdsOneOf = (memberId: string, roleIds: readonly string[]) =>
+		rolesOf(memberId).some((id) => roleIds.includes(id));
+
+	// The spawned channel a member acts on: the one a pressed button names, or
+	// the one they are in.
+	function channelFor(
+		memberId: string,
+		named?: string,
+	): { channelId: string; channel: SpawnedChannel } | VoiceRefusal {
+		const channelId =
+			named ?? discord.guild()?.voiceStates.cache.get(memberId)?.channelId;
+		if (!channelId) return { refused: "no_voice" };
+		const channel = channels.get(channelId);
+		if (channel) return { channelId, channel };
+		return named ? { refused: "gone" } : { refused: "not_spawned", channelId };
+	}
+
+	// Refuses a member who neither owns a channel nor moderates it.
+	function ownerRefusal(
+		what: "rename" | "lock" | "unlock",
+		channelId: string,
+		{ hubId, ownerId }: SpawnedChannel,
+		by: Invoker,
+		moderatorRoleIds: readonly string[],
+	): VoiceRefusal | undefined {
+		if (ownerId === by.id || holdsOneOf(by.id, moderatorRoleIds)) return;
+		// Server Settings let in someone who is no Cav member, or the handover
+		// rule failed.
+		if (!ownerId)
+			log.warn(`${what}_refused_no_owner`, {
+				channel_id: channelId,
+				hub_id: hubId,
+				member_id: by.id,
+			});
+		return { refused: "not_owner", ownerId };
+	}
+
+	// Says why Discord refused a change. A channel it no longer has is untracked.
+	async function discordRefusal(
+		what: "rename" | "lock" | "guest_add",
+		channelId: string,
+		hubId: number | null,
+		err: unknown,
+		more: Record<string, unknown>,
+	): Promise<DiscordRefusal> {
+		if (codeOf(err) === RESTJSONErrorCodes.UnknownChannel) {
+			log.info("spawned_channel_already_gone", {
+				channel_id: channelId,
+				hub_id: hubId,
+			});
+			await untrack(channelId);
+			return { refused: "gone" };
+		}
+		changeRefused(what, channelId, hubId, err, more);
+		return err instanceof RateLimitError
+			? {
+					refused: "rate_limited",
+					until: new Date(Date.now() + err.retryAfter),
+				}
+			: { refused: "discord", cause: createFailure(err) };
+	}
+
+	// A lock, an unlock, a let-in and a join's guest add all change who can join.
+	// On one channel they run one at a time, in the order they came, and each
+	// decides once its turn starts. So no guest add lands after an unlock that
+	// drops the guest list, and a member who joins while the channel locks is a
+	// guest.
+	function inAccessTurn<Result>(
+		channel: SpawnedChannel,
+		change: () => Promise<Result>,
+	) {
+		const turn = (channel.access ?? Promise.resolve()).then(change);
+		channel.access = turn.catch(() => {});
+		return turn;
+	}
+
+	// Undefined for a channel the cache does not have.
+	const overwritesOf = (channelId: string): Overwrite[] | undefined =>
+		discord
+			.guild()
+			?.channels.cache.get(channelId)
+			?.permissionOverwrites?.cache.values()
+			.map(({ id, type, allow, deny }) => ({
+				id,
+				type,
+				allow: allow.bitfield,
+				deny: deny.bitfield,
+			}))
+			.toArray();
+
+	// The overwrites of a hub's permission source (GLOSSARY.md) as they stand
+	// now. None for a removed or broken hub, which has no list to trust.
+	function sourceOverwrites(hubId: number | null) {
+		const hub = hubById(hubId);
+		const parentId =
+			hub && discord.guild()?.channels.cache.get(hub.channelId)?.parentId;
+		if (!parentId) return undefined;
+		return overwritesOf(
+			hub.permissionSource === "hub_channel" ? hub.channelId : parentId,
+		);
+	}
+
+	// Sends a lock's or an unlock's one edit. A refused one changes nothing.
+	async function editAccess(
+		what: "lock" | "unlock",
+		channelId: string,
+		{ hubId }: SpawnedChannel,
+		overwrites: readonly Overwrite[],
+		by: Invoker,
+	): Promise<DiscordRefusal | undefined> {
+		try {
+			await discord.setOverwrites(
+				channelId,
+				overwrites,
+				`${what}ed by ${by.username} (${by.id})`,
+			);
+		} catch (err) {
+			return discordRefusal("lock", channelId, hubId, err, {
+				member_id: by.id,
+				change: what,
+			});
+		}
+		failing.lock.delete(hubId);
+		if (!channels.has(channelId)) return { refused: "gone" };
+		log.info(`spawned_channel_${what}ed`, {
+			channel_id: channelId,
+			hub_id: hubId,
+			member_id: by.id,
+			username: by.username,
+		});
+	}
+
+	// Puts a member on a locked channel's guest list (GLOSSARY.md), which is the
+	// member overwrites that let them connect. Runs in an access turn.
+	async function addGuest(
+		channelId: string,
+		{ hubId }: SpawnedChannel,
+		memberId: string,
+		reason: string,
+	): Promise<"added" | "guest" | "gone" | "failed"> {
+		const overwrites = overwritesOf(channelId);
+		if (!overwrites) {
+			log.warn("guest_not_added", {
+				channel_id: channelId,
+				hub_id: hubId,
+				member_id: memberId,
+			});
+			return "failed";
+		}
+		if (admits(overwrites, memberId)) return "guest";
+		try {
+			await discord.admit(channelId, memberId, reason);
+		} catch (err) {
+			const { refused } = await discordRefusal(
+				"guest_add",
+				channelId,
+				hubId,
+				err,
+				{ member_id: memberId },
+			);
+			return refused === "gone" ? "gone" : "failed";
+		}
+		failing.guest_add.delete(hubId);
+		log.info("guest_added", {
+			channel_id: channelId,
+			hub_id: hubId,
+			member_id: memberId,
+		});
+		return "added";
+	}
+
+	// Anyone who gets into a locked channel, however they got in, is a guest.
+	const addInside = (
+		channelId: string,
+		channel: SpawnedChannel,
+		memberIds: readonly string[],
+		reason: string,
+	) =>
+		inAccessTurn(channel, async () => {
+			for (const memberId of memberIds) {
+				if (!channel.lockedBy || !channels.has(channelId)) return;
+				if (inChannel(memberId, channelId))
+					await addGuest(channelId, channel, memberId, reason);
+			}
+		});
+
+	const inside = (channelId: string) =>
+		[...(discord.guild()?.voiceStates.cache ?? [])]
+			.filter(([, state]) => state.channelId === channelId)
+			.map(([id]) => id);
+
+	// The rule of a lock notice's controls, which Server Settings don't reach: a
+	// moderator, or whoever locked the channel. An owner who did not lock it has
+	// /voice-unlock.
+	async function noticeRefusal(
+		channelId: string,
+		by: Invoker,
+	): Promise<LockRefusal | undefined> {
+		const channel = channels.get(channelId);
+		if (!channel) return { refused: "gone" };
+		const moderatorRoleIds = await moderatorRolesOf(channel);
+		if (!channel.lockedBy) return { refused: "not_locked" };
+		if (channel.lockedBy !== by.id && !holdsOneOf(by.id, moderatorRoleIds))
+			return { refused: "not_locker" };
+	}
+
 	// The restart sweep (GLOSSARY.md).
 	async function sweep() {
 		const found = channels.size;
@@ -620,7 +916,12 @@ export function createTempVoice(
 			else if (occupied(channelId)) endWait(channel);
 			else await checkEmpty(channelId);
 		}
-		await Promise.all(channels.keys().map((id) => settleOwner(id)));
+		await Promise.all(
+			[...channels].flatMap(([id, channel]) => [
+				settleOwner(id),
+				addInside(id, channel, inside(id), "inside when the bot reconnected"),
+			]),
+		);
 		log.info("restart_sweep_finished", { found, tracked: channels.size });
 	}
 
@@ -663,33 +964,23 @@ export function createTempVoice(
 		// Renames a spawned channel for its owner or a moderator: the one they are
 		// in, or the one a suggestion button names, which they need not be in.
 		async rename(
-			by: { id: string; username: string },
+			by: Invoker,
 			name: string,
 			suggestedFor?: string,
 		): Promise<{ renamed: string } | RenameRefusal> {
 			const { roleIds: everyHub } = await readRoleSet(db, moderatorRoles);
-			const channelId =
-				suggestedFor ??
-				discord.guild()?.voiceStates.cache.get(by.id)?.channelId;
-			if (!channelId) return { refused: "no_voice" };
-			const channel = channels.get(channelId);
-			if (!channel)
-				return suggestedFor
-					? { refused: "gone" }
-					: { refused: "not_spawned", channelId };
-			const { hubId, ownerId } = channel;
-			const line = { channel_id: channelId, hub_id: hubId, member_id: by.id };
+			const at = channelFor(by.id, suggestedFor);
+			if ("refused" in at) return at;
+			const { channelId, channel } = at;
+			const { hubId } = channel;
 			// Before the owner, since with renaming off the owner can't help.
 			const hub = hubById(hubId);
 			if (hub && !hub.renamingAllowed) return { refused: "not_allowed" };
-			const moderators = [...everyHub, ...(hub?.moderatorRoleIds ?? [])];
-			const moderates = rolesOf(by.id).some((id) => moderators.includes(id));
-			if (!moderates && ownerId !== by.id) {
-				// Server Settings let in someone who is no Cav member, or the
-				// handover rule failed.
-				if (!ownerId) log.warn("rename_refused_no_owner", line);
-				return { refused: "not_owner", ownerId };
-			}
+			const refusal = ownerRefusal("rename", channelId, channel, by, [
+				...everyHub,
+				...(hub?.moderatorRoleIds ?? []),
+			]);
+			if (refusal) return refusal;
 
 			const before = discord.guild()?.channels.cache.get(channelId)?.name;
 			try {
@@ -699,27 +990,193 @@ export function createTempVoice(
 					`renamed by ${by.username} (${by.id})`,
 				);
 			} catch (err) {
-				if (codeOf(err) === RESTJSONErrorCodes.UnknownChannel) {
-					log.info("spawned_channel_already_gone", line);
-					await untrack(channelId);
-					return { refused: "gone" };
-				}
-				changeRefused("rename", channelId, hubId, err);
-				return err instanceof RateLimitError
-					? {
-							refused: "rate_limited",
-							until: new Date(Date.now() + err.retryAfter),
-						}
-					: { refused: "discord", cause: createFailure(err) };
+				return discordRefusal("rename", channelId, hubId, err, {
+					member_id: by.id,
+				});
 			}
 			failing.rename.delete(hubId);
 			log.info("spawned_channel_renamed", {
-				...line,
+				channel_id: channelId,
+				hub_id: hubId,
+				member_id: by.id,
 				username: by.username,
 				before,
 				after: name,
 			});
 			return { renamed: name };
+		},
+
+		// Locks the channel a member is in, for its owner or a moderator. Whoever is
+		// inside then starts the guest list. A notice that can't be posted leaves
+		// the lock standing.
+		async lock(by: Invoker): Promise<{ noticePosted: boolean } | LockRefusal> {
+			const at = channelFor(by.id);
+			if ("refused" in at) return at;
+			const { channelId, channel } = at;
+			return inAccessTurn(channel, async () => {
+				const moderatorRoleIds = await moderatorRolesOf(channel);
+				// Before the owner, since with locking off the owner can't help.
+				if (!hubById(channel.hubId)?.lockingAllowed)
+					return { refused: "not_allowed" };
+				const refusal = ownerRefusal(
+					"lock",
+					channelId,
+					channel,
+					by,
+					moderatorRoleIds,
+				);
+				if (refusal) return refusal;
+				if (channel.lockedBy) return { refused: "already_locked" };
+				const guild = discord.guild();
+				const current = overwritesOf(channelId);
+				if (!guild || !current || !channels.has(channelId))
+					return { refused: "gone" };
+				const refused = await editAccess(
+					"lock",
+					channelId,
+					channel,
+					lockOverwrites(
+						current,
+						guild.id,
+						moderatorRoleIds,
+						inside(channelId),
+					),
+					by,
+				);
+				if (refused) return refused;
+				channel.lockedBy = by.id;
+				channel.lockNoticeId = await discord
+					.postLockNotice(
+						channelId,
+						`🔒 ${userMention(by.id)} ${lockedChannel}.`,
+					)
+					.catch((err: unknown) => {
+						log.warn("lock_notice_not_sent", { channel_id: channelId, err });
+						return null;
+					});
+				await saveRow(channelId, channel);
+				return { noticePosted: channel.lockNoticeId !== null };
+			});
+		},
+
+		// Copies the hub's permission source back to a locked channel, which drops
+		// the guest list. By command it is for the owner or a moderator of the
+		// channel they are in. noticeIn is the channel of a pressed lock notice.
+		async unlock(
+			by: Invoker,
+			noticeIn?: string,
+		): Promise<LockRefusal | undefined> {
+			const at = channelFor(by.id, noticeIn);
+			if ("refused" in at) return at;
+			const { channelId, channel } = at;
+			return inAccessTurn(channel, async () => {
+				const refusal = noticeIn
+					? await noticeRefusal(channelId, by)
+					: ownerRefusal(
+							"unlock",
+							channelId,
+							channel,
+							by,
+							await moderatorRolesOf(channel),
+						);
+				if (refusal) return refusal;
+				if (!channel.lockedBy) return { refused: "not_locked" };
+				if (!channels.has(channelId)) return { refused: "gone" };
+				const source = sourceOverwrites(channel.hubId);
+				if (!source) {
+					log.warn("unlock_refused_no_source", {
+						channel_id: channelId,
+						hub_id: channel.hubId,
+						member_id: by.id,
+					});
+					return { refused: "no_source" };
+				}
+				const refused = await editAccess(
+					"unlock",
+					channelId,
+					channel,
+					source,
+					by,
+				);
+				if (refused) return refused;
+				const { lockNoticeId } = channel;
+				channel.lockedBy = null;
+				channel.lockNoticeId = null;
+				await saveRow(channelId, channel);
+				if (lockNoticeId)
+					await discord
+						.closeLockNotice(
+							channelId,
+							lockNoticeId,
+							`🔓 ${userMention(by.id)} ${unlockedChannel}.`,
+						)
+						.catch((err: unknown) =>
+							log.warn("lock_notice_not_edited", {
+								channel_id: channelId,
+								message_id: lockNoticeId,
+								err,
+							}),
+						);
+			});
+		},
+
+		// Whether a member may let someone in, before they get the member picker.
+		letInRefusal: noticeRefusal,
+
+		// Puts the members picked on a locked channel's guest list, and pings the
+		// new guests in its chat. Nobody gets a channel they could not already see.
+		async letIn(
+			channelId: string,
+			by: Invoker,
+			picks: readonly { id: string; bot: boolean }[],
+		): Promise<LetIn | LockRefusal> {
+			const channel = channels.get(channelId);
+			if (!channel) return { refused: "gone" };
+			const result: LetIn = { letIn: [], skipped: [], failed: [], told: true };
+			const refusal = await inAccessTurn(
+				channel,
+				async (): Promise<LockRefusal | undefined> => {
+					const refused = await noticeRefusal(channelId, by);
+					if (refused) return refused;
+					for (const { id, bot } of picks) {
+						const added = bot
+							? "bot"
+							: overwritesOf(channelId) && !discord.sees(channelId, id)
+								? "cannot_see"
+								: await addGuest(
+										channelId,
+										channel,
+										id,
+										`let in by ${by.username} (${by.id})`,
+									);
+						if (added === "gone") return { refused: "gone" };
+						if (added === "added") result.letIn.push(id);
+						else if (added === "failed") result.failed.push(id);
+						else result.skipped.push({ id, why: added });
+					}
+				},
+			);
+			if (refusal) return refusal;
+			log.info("members_let_in", {
+				channel_id: channelId,
+				hub_id: channel.hubId,
+				member_id: by.id,
+				let_in: result.letIn.join(","),
+				skipped: result.skipped.length,
+				failed: result.failed.join(","),
+			});
+			if (result.letIn.length)
+				await discord
+					.tell(
+						channelId,
+						result.letIn,
+						`🚪 ${userMention(by.id)} let in ${mentions(result.letIn)}. You can join now.`,
+					)
+					.catch((err: unknown) => {
+						result.told = false;
+						log.warn("let_in_not_told", { channel_id: channelId, err });
+					});
+			return result;
 		},
 
 		// How many live channels a hub has, and its last spawn failure since a
@@ -779,6 +1236,12 @@ export function createTempVoice(
 			// The first Cav member to join owns the channel, so this is decided
 			// before any wait.
 			const joinSettled = to && settleOwner(to);
+			// A guest add has no limit on its wait for a rate limit, so nothing below
+			// waits for it.
+			const guestAdded =
+				to &&
+				joined &&
+				addInside(to, joined, [memberId], "joined while locked");
 			// Before the spawn, so a member who leaves an empty channel for its hub
 			// gets the same number again.
 			if (from && from !== to) await checkEmpty(from);
@@ -787,6 +1250,7 @@ export function createTempVoice(
 			// Together, so a spawn never waits for a notice.
 			await Promise.all([
 				joinSettled,
+				guestAdded,
 				from && settleOwner(from),
 				hub && inChannel(memberId, hub.channelId) && spawn(hub, memberId),
 			]);

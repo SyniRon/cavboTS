@@ -2,6 +2,8 @@ import {
 	ChannelType,
 	type Guild,
 	type MessageCreateOptions,
+	OverwriteType,
+	PermissionFlagsBits,
 	Routes,
 	Status,
 } from "discord.js";
@@ -10,6 +12,7 @@ import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
 import { createHubs, type HubChannel } from "./hubs.ts";
+import { lockNoticeRow } from "./locks.ts";
 import { suggestionRow } from "./names.ts";
 import { createTempVoice } from "./runtime.ts";
 
@@ -24,21 +27,17 @@ function required(): Guild {
 	return guild;
 }
 
-function overwrites(guild: Guild, channelId: string) {
+function voiceChannel(guild: Guild, channelId: string) {
 	const channel = guild.channels.cache.get(channelId);
 	if (!channel?.isVoiceBased())
 		throw new Error(`channel ${channelId} is not a voice channel`);
-	return [...channel.permissionOverwrites.cache.values()];
+	return channel;
 }
 
 // Posts in a channel's text chat. The client pings nobody unless the message
 // allows a mention.
-async function post(channelId: string, message: MessageCreateOptions) {
-	const channel = required().channels.cache.get(channelId);
-	if (!channel?.isSendable())
-		throw new Error(`channel ${channelId} takes no messages`);
-	await channel.send(message);
-}
+const post = async (channelId: string, message: MessageCreateOptions) =>
+	voiceChannel(required(), channelId).send(message);
 
 export const tempVoice = createTempVoice(
 	db,
@@ -51,7 +50,7 @@ export const tempVoice = createTempVoice(
 				type: ChannelType.GuildVoice,
 				parent: parentId,
 				permissionOverwrites: permissionsFrom
-					? overwrites(guild, permissionsFrom)
+					? voiceChannel(guild, permissionsFrom).permissionOverwrites.cache
 					: undefined,
 			});
 			return created.id;
@@ -64,14 +63,42 @@ export const tempVoice = createTempVoice(
 			required().channels.edit(channelId, { name, reason }),
 		delete: (channelId, reason) =>
 			required().channels.delete(channelId, reason),
-		tell: (channelId, memberId, content) =>
-			post(channelId, { content, allowedMentions: { users: [memberId] } }),
+		setOverwrites: async (channelId, overwrites, reason) =>
+			required().channels.edit(channelId, {
+				permissionOverwrites: overwrites,
+				reason,
+			}),
+		admit: async (channelId, memberId, reason) =>
+			voiceChannel(required(), channelId).permissionOverwrites.edit(
+				memberId,
+				{ Connect: true },
+				{ type: OverwriteType.Member, reason },
+			),
+		sees: (channelId, memberId) =>
+			available()
+				?.channels.cache.get(channelId)
+				?.permissionsFor(memberId)
+				?.has(PermissionFlagsBits.ViewChannel) ?? false,
+		tell: (channelId, memberIds, content) =>
+			post(channelId, { content, allowedMentions: { users: memberIds } }),
 		announce: (channelId, content, suggestions) =>
 			post(channelId, {
 				content,
 				components: suggestions.length
 					? [suggestionRow(channelId, suggestions)]
 					: [],
+			}),
+		postLockNotice: async (channelId, content) => {
+			const { id } = await post(channelId, {
+				content,
+				components: [lockNoticeRow(channelId)],
+			});
+			return id;
+		},
+		closeLockNotice: async (channelId, messageId, content) =>
+			voiceChannel(required(), channelId).messages.edit(messageId, {
+				content,
+				components: [],
 			}),
 	},
 	async (memberId) => {

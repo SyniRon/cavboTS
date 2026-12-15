@@ -3,6 +3,8 @@ import { describe, it, type TestContext } from "node:test";
 import {
 	DiscordAPIError,
 	HTTPError,
+	OverwriteType,
+	PermissionFlagsBits,
 	RateLimitError,
 	RESTJSONErrorCodes,
 	userMention,
@@ -17,18 +19,22 @@ import {
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
 import { type LadderRoles, rankLadder } from "../rankLadder.ts";
+import type { Overwrite } from "./locks.ts";
 import {
 	buttonHint,
 	categoryFull,
 	channelName,
 	createTempVoice,
+	lockedChannel,
 	noOwner,
 	notCreated,
 	nowOwns,
 	owns,
 	renameHint,
 	reported,
+	unlockedChannel,
 	type VoiceDiscord,
+	type VoiceGuild,
 } from "./runtime.ts";
 
 const minute = 60_000;
@@ -68,6 +74,40 @@ const ladder: LadderRoles = {
 	discharged: "discharged",
 };
 
+const { Connect, ViewChannel } = PermissionFlagsBits;
+
+const overwrite = (id: string, allow: bigint, deny = 0n): Overwrite => ({
+	id,
+	type: OverwriteType.Role,
+	allow,
+	deny,
+});
+
+// A channel as discord.js caches it.
+const channelOf = (
+	name: string,
+	parentId: string | null,
+	overwrites: readonly Overwrite[] = [],
+) => ({
+	name,
+	parentId,
+	permissionOverwrites: {
+		cache: new Map(
+			overwrites.map((o) => [
+				o.id,
+				{ ...o, allow: { bitfield: o.allow }, deny: { bitfield: o.deny } },
+			]),
+		),
+	},
+});
+type Channel = ReturnType<typeof channelOf>;
+const overwritesOf = (channel: Channel | undefined) =>
+	[...(channel?.permissionOverwrites.cache.values() ?? [])].map((o) => ({
+		...o,
+		allow: o.allow.bitfield,
+		deny: o.deny.bitfield,
+	}));
+
 type HubFields = Partial<typeof hubs.$inferInsert>;
 
 // The runtime over a guild that behaves as discord.js's: each change reaches
@@ -95,13 +135,10 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 		dischargedRoleId: ladder.discharged,
 		version: 1,
 	});
-	const channels = new Map<string, { name: string; parentId: string | null }>(
-		stored.map((hub) => [
-			hub.channelId,
-			{ name: "Join", parentId: "category" },
-		]),
+	const channels = new Map<string, Channel>(
+		stored.map((hub) => [hub.channelId, channelOf("Join", "category")]),
 	);
-	channels.set("category", { name: "A/3-7", parentId: null });
+	channels.set("category", channelOf("A/3-7", null));
 	// The roles each member holds.
 	const roles: Record<string, string[]> = {};
 	const billets: Record<string, string[]> = {};
@@ -111,6 +148,8 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 	const voice = new Map<string, { channelId: string | null }>();
 	const created: Parameters<VoiceDiscord["create"]>[0][] = [];
 	const told: string[] = [];
+	const pinged: string[][] = [];
+	const lockNotices = new Map<string, string>();
 	const before: {
 		[Call in
 			| "create"
@@ -118,18 +157,35 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 			| "moveAnswer"
 			| "rename"
 			| "delete"
-			| "lookup"]?: () => unknown;
+			| "lookup"
+			| "setOverwrites"
+			| "admit"
+			| "postLockNotice"]?: () => unknown;
 	} = {};
 	const lateMoves: (() => unknown)[] = [];
 	let available = true;
+
+	// Discord's own rule, for a guild that gives everyone every permission.
+	const can = (memberId: string, permission: bigint, channelId = "vc1") => {
+		const all = overwritesOf(channels.get(channelId));
+		const apply = (allowed: boolean, these: Overwrite[]) =>
+			these.some((o) => o.allow & permission) ||
+			(allowed && !these.some((o) => o.deny & permission));
+		return [
+			all.filter((o) => o.id === "everyone"),
+			all.filter((o) => roles[memberId]?.includes(o.id)),
+			all.filter((o) => o.id === memberId),
+		].reduce(apply, true);
+	};
 
 	const start = async () => {
 		const runtime = createTempVoice(
 			db,
 			{
-				guild: () =>
+				guild: (): VoiceGuild | undefined =>
 					available
 						? {
+								id: "everyone",
 								channels: { cache: channels },
 								voiceStates: { cache: voice },
 								members: {
@@ -146,7 +202,16 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 					await before.create?.();
 					created.push(channel);
 					const id = `vc${created.length}`;
-					channels.set(id, { name: channel.name, parentId: channel.parentId });
+					channels.set(
+						id,
+						channelOf(
+							channel.name,
+							channel.parentId,
+							overwritesOf(
+								channels.get(channel.permissionsFrom ?? channel.parentId),
+							),
+						),
+					);
 					return id;
 				},
 				async move(memberId, channelId) {
@@ -167,9 +232,41 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 					channels.delete(channelId);
 					void runtime.channelDeleted(channelId);
 				},
-				async tell(channelId, memberId, content) {
-					assert.ok(content.startsWith(userMention(memberId)));
+				async setOverwrites(channelId, overwrites) {
+					await before.setOverwrites?.();
+					const channel = channels.get(channelId);
+					assert.ok(channel);
+					channels.set(
+						channelId,
+						channelOf(channel.name, channel.parentId, overwrites),
+					);
+				},
+				async admit(channelId, memberId) {
+					await before.admit?.();
+					const cache = channels.get(channelId)?.permissionOverwrites.cache;
+					const own = cache?.get(memberId);
+					cache?.set(memberId, {
+						id: memberId,
+						type: OverwriteType.Member,
+						allow: { bitfield: (own?.allow.bitfield ?? 0n) | Connect },
+						deny: { bitfield: (own?.deny.bitfield ?? 0n) & ~Connect },
+					});
+				},
+				sees: (channelId, memberId) => can(memberId, ViewChannel, channelId),
+				async tell(channelId, memberIds, content) {
+					for (const id of memberIds)
+						assert.ok(content.includes(userMention(id)));
+					pinged.push([...memberIds]);
 					told.push(`${channelId} ${content}`);
+				},
+				async postLockNotice(channelId, content) {
+					await before.postLockNotice?.();
+					const id = `notice${lockNotices.size + 1}`;
+					lockNotices.set(id, `${channelId} ${content}`);
+					return id;
+				},
+				async closeLockNotice(channelId, messageId, content) {
+					lockNotices.set(messageId, `${channelId} ${content}`);
 				},
 				async announce(channelId, content, suggestions) {
 					notices.push(`${channelId} ${content}`);
@@ -191,6 +288,21 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 		voice,
 		created,
 		told,
+		pinged,
+		lockNotices,
+		canJoin: (memberId: string, channelId?: string) =>
+			can(memberId, Connect, channelId),
+		canSee: (memberId: string, channelId?: string) =>
+			can(memberId, ViewChannel, channelId),
+		lock: (id: string) => s.runtime.lock({ id, username: id }),
+		unlock: (id: string, noticeIn?: string) =>
+			s.runtime.unlock({ id, username: id }, noticeIn),
+		letIn: (id: string, ...picks: string[]) =>
+			s.runtime.letIn(
+				"vc1",
+				{ id, username: id },
+				picks.map((pick) => ({ id: pick, bot: pick === "bot" })),
+			),
 		roles,
 		billets,
 		notices,
@@ -356,7 +468,7 @@ describe("a join to a hub", () => {
 describe("a spawn that fails", () => {
 	it("tells the member of a hub with no category, and pages nobody", async (t) => {
 		const s = await scene(t);
-		s.channels.set("hub1", { name: "Join", parentId: null });
+		s.channels.set("hub1", channelOf("Join", null));
 		await s.go("ana", "hub1");
 		assert.deepEqual(s.created, []);
 		assert.equal(s.told.length, 1);
@@ -559,7 +671,7 @@ describe("the delete delay", () => {
 		await s.db
 			.insert(spawnedChannels)
 			.values({ channelId: "vc9", hubId: s.hubs[0]?.id, number: 1 });
-		s.channels.set("vc9", { name: "Area 1 - 1", parentId: "category" });
+		s.channels.set("vc9", channelOf("Area 1 - 1", "category"));
 		await s.start();
 		await s.runtime.guildAvailable();
 		await passed(t, 3 * minute);
@@ -659,7 +771,7 @@ describe("the restart sweep", () => {
 			{ channelId: "vc-hubless", number: 1 },
 		]);
 		for (const id of ["vc-used", "vc-empty", "vc-hubless", "vc-by-hand"])
-			s.channels.set(id, { name: id, parentId: "category" });
+			s.channels.set(id, channelOf(id, "category"));
 		s.voice.set("ana", { channelId: "vc-used" });
 		await s.start();
 		await s.runtime.guildAvailable();
@@ -1032,6 +1144,288 @@ describe("a rename", () => {
 			await refusing(apiError(404, RESTJSONErrorCodes.UnknownChannel)),
 			{ refused: "gone" },
 		);
+		assert.deepEqual(await s.rows(), []);
+	});
+});
+
+describe("a lock", () => {
+	// ana owns vc1 with ben inside, and cam is outside with the role the category
+	// lets in. The hub's own channel has no overwrites, so it is open to all.
+	async function lockable(t: TestContext, fields: HubFields = {}) {
+		const s = await scene(t, {
+			lockingAllowed: true,
+			moderatorRoleIds: ["mod"],
+			...fields,
+		});
+		await s.db
+			.insert(moderatorRoles)
+			.values({ roleIds: ["staff"], version: 1 });
+		Object.assign(s.roles, {
+			ana: ["sgt", "cav"],
+			ben: ["cav"],
+			cam: ["cav"],
+			mod: ["cav", "mod"],
+			staff: ["staff"],
+			stranger: [],
+		});
+		s.channels.set(
+			"category",
+			channelOf("A/3-7", null, [
+				overwrite("everyone", 0n, Connect | ViewChannel),
+				overwrite("cav", Connect | ViewChannel),
+			]),
+		);
+		await s.go("ana", "hub1");
+		await s.go("ben", "vc1");
+		return s;
+	}
+	const everyone = ["ana", "ben", "cam", "mod", "staff", "stranger"];
+	const isLocked = async (s: Awaited<ReturnType<typeof scene>>) =>
+		(await s.db.select().from(spawnedChannels)).map((row) => row.lockedBy);
+
+	for (const permissionSource of ["category", "hub_channel"] as const)
+		it(`admits the people inside and the moderators, until an unlock copies the ${permissionSource}'s permissions back`, async (t) => {
+			const s = await lockable(t, { permissionSource });
+			const joiners = () => everyone.filter((id) => s.canJoin(id));
+			const viewers = () => everyone.filter((id) => s.canSee(id));
+			const [before, sawBefore] = [joiners(), viewers()];
+			assert.deepEqual(await s.lock("ana"), { noticePosted: true });
+			assert.deepEqual(joiners(), ["ana", "ben", "mod", "staff"]);
+			assert.deepEqual(viewers(), sawBefore);
+			assert.deepEqual(await isLocked(s), ["ana"]);
+			assert.deepEqual(await s.lock("ana"), { refused: "already_locked" });
+
+			assert.equal(await s.unlock("ana"), undefined);
+			assert.deepEqual(joiners(), before);
+			assert.deepEqual(await isLocked(s), [null]);
+			assert.deepEqual(await s.unlock("ana"), { refused: "not_locked" });
+		});
+
+	it("is for the owner and the moderators, on a hub that allows it", async (t) => {
+		const s = await lockable(t);
+		await s.go("mod", "vc1");
+		assert.deepEqual(await s.lock("cam"), { refused: "no_voice" });
+		const notOwner = { refused: "not_owner", ownerId: "ana" };
+		assert.deepEqual(await s.lock("ben"), notOwner);
+		assert.deepEqual(await s.lock("mod"), { noticePosted: true });
+		assert.deepEqual(await s.unlock("ben"), notOwner);
+
+		// Turned off, it stops new locks only, and says so to everyone alike.
+		const [hub] = s.hubs;
+		assert.ok(hub);
+		s.runtime.applyHub({ ...hub, lockingAllowed: false });
+		assert.deepEqual(await s.letIn("mod", "cam"), {
+			letIn: ["cam"],
+			skipped: [],
+			failed: [],
+			told: true,
+		});
+		assert.equal(await s.unlock("ana"), undefined);
+		for (const member of ["ana", "ben", "mod"])
+			assert.deepEqual(await s.lock(member), { refused: "not_allowed" });
+	});
+
+	it("makes a guest of anyone who gets in, until the next lock", async (t) => {
+		const s = await lockable(t);
+		await s.lock("ana");
+		// A moderator drags cam in, and cam leaves.
+		await s.go("cam", "vc1");
+		await s.go("cam", null);
+		assert.ok(s.canJoin("cam"));
+		// A guest add shows nobody a hidden channel.
+		await s.go("stranger", "vc1");
+		assert.ok(s.canJoin("stranger"));
+		assert.ok(!s.canSee("stranger"));
+
+		await s.go("stranger", null);
+		await s.unlock("ana");
+		await s.lock("ana");
+		assert.deepEqual(
+			everyone.filter((id) => s.canJoin(id)),
+			["ana", "ben", "mod", "staff"],
+		);
+	});
+
+	it("outlives its owner and its locker, and goes with the channel", async (t) => {
+		const s = await lockable(t);
+		await s.lock("ana");
+		await s.go("ana", null);
+		assert.ok(!s.canJoin("cam"));
+		assert.deepEqual(await isLocked(s), ["ana"]);
+		await s.go("ben", null);
+		assert.deepEqual(await isLocked(s), []);
+	});
+
+	it("takes the changes to a channel one at a time", async (t) => {
+		const s = await lockable(t);
+		// cam gets in while the lock is on its way, and an unlock waits for both.
+		const lockEdit = gate();
+		const guestAdd = gate();
+		s.before.setOverwrites = () => lockEdit.promise;
+		s.before.admit = () => guestAdd.promise;
+		const locking = s.lock("ana");
+		const again = s.lock("ana");
+		const join = s.go("cam", "vc1");
+		const unlocking = s.unlock("ana");
+		lockEdit.resolve();
+		assert.deepEqual(await locking, { noticePosted: true });
+		assert.deepEqual(await again, { refused: "already_locked" });
+		assert.deepEqual(await isLocked(s), ["ana"]);
+		guestAdd.resolve();
+		assert.equal(await unlocking, undefined);
+		await join;
+		const admitted = () =>
+			overwritesOf(s.channels.get("vc1"))
+				.filter((o) => o.type === OverwriteType.Member)
+				.map((o) => o.id);
+		assert.deepEqual(admitted(), []);
+
+		// A join during an unlock is no guest, but one during a refused unlock is.
+		await s.lock("ana");
+		await s.go("cam", null);
+		const refusedEdit = gate();
+		s.before.setOverwrites = () =>
+			refusedEdit.promise.then(() => Promise.reject(serverError()));
+		const refused = s.unlock("ana");
+		const late = s.go("stranger", "vc1");
+		refusedEdit.resolve();
+		await Promise.all([refused, late]);
+		assert.ok(admitted().includes("stranger"));
+		const lastEdit = gate();
+		s.before.setOverwrites = () => lastEdit.promise;
+		const last = s.unlock("ana");
+		const rejoin = s.go("cam", "vc1");
+		lastEdit.resolve();
+		await Promise.all([last, rejoin]);
+		assert.deepEqual(admitted(), []);
+	});
+
+	it("lasts through a restart, whose sweep makes guests of the people inside", async (t) => {
+		const s = await lockable(t);
+		await s.lock("ana");
+		s.voice.set("cam", { channelId: "vc1" });
+		await s.start();
+		await s.runtime.guildAvailable();
+		assert.ok(s.canJoin("cam"));
+		assert.ok(!s.canJoin("stranger"));
+		assert.equal(await s.unlock("ana", "vc1"), undefined);
+		assert.deepEqual(
+			[...s.lockNotices.values()],
+			[`vc1 🔓 ${userMention("ana")} ${unlockedChannel}.`],
+		);
+	});
+
+	it("stays when the hub's permissions can't be read", async (t) => {
+		const s = await lockable(t);
+		await s.lock("ana");
+		const hubChannel = s.channels.get("hub1");
+		assert.ok(hubChannel);
+		s.channels.set("hub1", { ...hubChannel, parentId: null });
+		assert.deepEqual(await s.unlock("ana"), { refused: "no_source" });
+		s.channels.set("hub1", hubChannel);
+		const [hub] = s.hubs;
+		assert.ok(hub);
+		s.runtime.removeHub(hub);
+		assert.deepEqual(await s.unlock("ana"), { refused: "no_source" });
+		assert.ok(!s.canJoin("cam"));
+		assert.deepEqual(await isLocked(s), ["ana"]);
+		assert.deepEqual(s.errors(), []);
+	});
+
+	it("that Discord refuses changes nothing, and pages once for a fault on-call can fix", async (t) => {
+		const s = await lockable(t);
+		const refusing = (err: Error) => {
+			s.before.setOverwrites = () => Promise.reject(err);
+			return s.lock("ana");
+		};
+		t.mock.timers.enable({ apis: ["Date"], now: 0 });
+		assert.deepEqual(await refusing(rateLimited()), {
+			refused: "rate_limited",
+			until: new Date(60_000),
+		});
+		assert.equal(s.errors().length, 0);
+		for (let i = 0; i < 2; i++)
+			assert.deepEqual(await refusing(apiError(403, 50013)), {
+				refused: "discord",
+				cause: "missing_permissions",
+			});
+		assert.equal(s.errors().length, 1);
+		assert.equal(s.lockNotices.size, 0);
+		assert.deepEqual(await isLocked(s), [null]);
+		assert.deepEqual(
+			await refusing(apiError(404, RESTJSONErrorCodes.UnknownChannel)),
+			{ refused: "gone" },
+		);
+		assert.deepEqual(await s.rows(), []);
+	});
+
+	it("posts a notice whose controls are for its locker and the moderators", async (t) => {
+		const s = await lockable(t);
+		await s.go("mod", "vc1");
+		await s.lock("mod");
+		assert.deepEqual(
+			[...s.lockNotices.values()],
+			[`vc1 🔒 ${userMention("mod")} ${lockedChannel}.`],
+		);
+		// The owner did not lock it, so has /voice-unlock alone.
+		const refusal = { refused: "not_locker" };
+		const by = { id: "ana", username: "ana" };
+		assert.deepEqual(await s.unlock("ana", "vc1"), refusal);
+		assert.deepEqual(await s.runtime.letInRefusal("vc1", by), refusal);
+		assert.deepEqual(await s.letIn("ana", "cam"), refusal);
+		// The locker keeps them without the role, and staff are outside.
+		s.roles.mod = [];
+		assert.equal((await s.letIn("mod", "cam")) && s.canJoin("cam"), true);
+		assert.equal(await s.unlock("staff", "vc1"), undefined);
+		assert.deepEqual(await s.letIn("staff", "cam"), { refused: "not_locked" });
+	});
+
+	it("stands when its notice can't be posted", async (t) => {
+		const s = await lockable(t);
+		s.before.postLockNotice = () => Promise.reject(serverError());
+		assert.deepEqual(await s.lock("ana"), { noticePosted: false });
+		assert.ok(!s.canJoin("cam"));
+		assert.equal(await s.unlock("ana"), undefined);
+		assert.deepEqual(s.errors(), []);
+	});
+
+	it("lets in the members picked who can see the channel, and pings them", async (t) => {
+		const s = await lockable(t);
+		await s.lock("ana");
+		s.roles.dee = ["cav"];
+		assert.deepEqual(
+			await s.letIn("ana", "cam", "bot", "ben", "stranger", "dee"),
+			{
+				letIn: ["cam", "dee"],
+				skipped: [
+					{ id: "bot", why: "bot" },
+					{ id: "ben", why: "guest" },
+					{ id: "stranger", why: "cannot_see" },
+				],
+				failed: [],
+				told: true,
+			},
+		);
+		assert.ok(s.canJoin("cam") && s.canJoin("dee"));
+		assert.deepEqual(s.pinged, [["cam", "dee"]]);
+		assert.ok(s.told[0]?.includes(userMention("ana")));
+		// Nobody new, so no ping.
+		await s.letIn("ana", "cam");
+		assert.equal(s.pinged.length, 1);
+
+		s.roles.eli = ["cav"];
+		s.before.admit = () => Promise.reject(serverError());
+		for (let i = 0; i < 2; i++)
+			assert.deepEqual(await s.letIn("ana", "eli"), {
+				letIn: [],
+				skipped: [],
+				failed: ["eli"],
+				told: true,
+			});
+		assert.equal(s.errors().length, 1);
+		s.before.admit = () =>
+			Promise.reject(apiError(404, RESTJSONErrorCodes.UnknownChannel));
+		assert.deepEqual(await s.letIn("ana", "eli"), { refused: "gone" });
 		assert.deepEqual(await s.rows(), []);
 	});
 });
