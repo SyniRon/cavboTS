@@ -6,6 +6,5 @@ import type { Event } from "./types.ts";
 export default {
 	name: Events.GuildMemberAdd,
 	execute: (member) =>
-		member.guild.id === env.guildId &&
-		wingedAviators.memberJoined(member.id, [...member.roles.cache.keys()]),
+		member.guild.id === env.guildId && wingedAviators.memberJoined(member.id),
 } satisfies Event;

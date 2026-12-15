@@ -201,10 +201,14 @@ function createGameAviators(
 	}
 
 	// Makes the role follow the milpac. A read that fails changes nothing,
-	// and a change Discord refuses waits for the next check.
-	async function check(id: string, holds: boolean, giveReason: string) {
+	// and a change Discord refuses waits for the next check. The roles are
+	// read after the milpac, so a hand edit queued meanwhile is not taken for
+	// the bot's own change.
+	async function check(id: string, giveReason: string) {
 		const read = await readMilpac(id);
-		if (read === "unread") return;
+		const roles = discord.roles(id);
+		if (read === "unread" || !roles) return;
+		const holds = roles.includes(roleId);
 		const discharged = read === "discharged";
 		if (discharged && holds) await setRole(id, false, reasons.discharge);
 		else if (!discharged && !holds) await setRole(id, true, giveReason);
@@ -220,8 +224,8 @@ function createGameAviators(
 		return leftHolding === holds;
 	}
 
-	// Every pass records the role holders first, since discord.js drops the
-	// member events a resume replays. The startup pass gives the role back by
+	// Every pass records the role holders first, catching a grant whose event
+	// or record was lost. The startup pass gives the role back by
 	// the startup reason, since it can't tell what happened while the bot was
 	// down.
 	async function pass(
@@ -241,9 +245,7 @@ function createGameAviators(
 		const giveReason = startup ? reasons.startup : reasons.reEnlist;
 		for (const { id } of ids)
 			await serial(id, async () => {
-				const roles = discord.roles(id);
-				if (roles && (await isAviator(id)))
-					await check(id, roles.includes(roleId), giveReason);
+				if (await isAviator(id)) await check(id, giveReason);
 			});
 	}
 
@@ -268,10 +270,9 @@ function createGameAviators(
 	return {
 		run,
 
-		memberJoined: (id: string, roles: readonly string[]) =>
+		memberJoined: (id: string) =>
 			serial(id, async () => {
-				if (await isAviator(id))
-					await check(id, roles.includes(roleId), reasons.rejoin);
+				if (await isAviator(id)) await check(id, reasons.rejoin);
 			}),
 
 		// A role given by hand makes the member a winged aviator, and one
@@ -296,7 +297,7 @@ function createGameAviators(
 					return;
 				}
 				if (aviator && !sameRoles(before, after))
-					await check(id, holds, reasons.reEnlist);
+					await check(id, reasons.reEnlist);
 			}),
 
 		// /winged-aviator add. A member with no discharge gets the role, and
@@ -373,8 +374,7 @@ export function createWingedAviators(
 
 	return {
 		game: (name: string) => byGame.get(name),
-		memberJoined: (id: string, roles: readonly string[]) =>
-			each((g) => g.memberJoined(id, roles)),
+		memberJoined: (id: string) => each((g) => g.memberJoined(id)),
 		memberUpdated: (
 			id: string,
 			before: readonly string[],

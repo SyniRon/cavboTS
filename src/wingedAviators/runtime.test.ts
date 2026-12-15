@@ -137,8 +137,20 @@ async function scene(
 				sleeps.push({ ms, wake });
 			}),
 	};
+	const runtime = createWingedAviators(db, discord, roleIds);
 	return Object.assign(s, {
-		runtime: createWingedAviators(db, discord, roleIds),
+		runtime,
+		// discord.js updates its member cache before it emits a member event.
+		update(id: string, before: string[], after: string[]) {
+			s.list ??= new Map();
+			s.list.set(id, after);
+			return runtime.memberUpdated(id, before, after);
+		},
+		join(id: string, roles: string[]) {
+			s.list ??= new Map();
+			s.list.set(id, roles);
+			return runtime.memberJoined(id);
+		},
 	});
 }
 type Scene = Awaited<ReturnType<typeof scene>>;
@@ -191,9 +203,9 @@ describe("winged aviators", () => {
 		] as const) {
 			await sc.seed(id);
 			sc.milpac(id, position);
-			await sc.runtime.memberJoined(id, []);
+			await sc.join(id, []);
 		}
-		await sc.runtime.memberJoined("u5", []);
+		await sc.join("u5", []);
 		assert.deepEqual(sc.changes(), [
 			`add u1 ${arma} ${reasons.rejoin}`,
 			`add u3 ${arma} ${reasons.rejoin}`,
@@ -265,8 +277,8 @@ describe("winged aviators", () => {
 		assert.deepEqual(sc.changes(), [`remove u1 ${arma} ${byStaff("remove")}`]);
 		assert.deepEqual(await sc.aviators(), []);
 
-		await sc.runtime.memberUpdated("u1", [arma], []);
-		await sc.runtime.memberJoined("u1", []);
+		await sc.update("u1", [arma], []);
+		await sc.join("u1", []);
 		assert.deepEqual(sc.changes(), []);
 	});
 
@@ -288,17 +300,30 @@ describe("winged aviators", () => {
 		const sc = await scene(t);
 		await sc.seed("u1");
 		sc.milpac("u1", discharged);
-		await sc.runtime.memberUpdated("u1", [arma, rank], [arma]);
+		await sc.update("u1", [arma, rank], [arma]);
 		assert.deepEqual(sc.changes(), [`remove u1 ${arma} ${reasons.discharge}`]);
 		// The update the bot's own removal causes.
-		await sc.runtime.memberUpdated("u1", [arma], []);
+		await sc.update("u1", [arma], []);
 		assert.deepEqual(await sc.aviators(), ["u1"]);
 
 		sc.milpac("u1", active);
-		await sc.runtime.memberUpdated("u1", [], [rank]);
+		await sc.update("u1", [], [rank]);
 		assert.deepEqual(sc.changes(), [`add u1 ${arma} ${reasons.reEnlist}`]);
-		await sc.runtime.memberUpdated("u1", [rank], [rank, arma]);
+		await sc.update("u1", [rank], [rank, arma]);
 		assert.deepEqual(sc.changes(), []);
+	});
+
+	it("a hand removal during a discharge check ends the status", async (t) => {
+		const sc = await scene(t);
+		await sc.seed("u1");
+		sc.milpac("u1", discharged);
+		const release = sc.holdMilpac("u1");
+		const check = sc.update("u1", [arma, rank], [arma]);
+		const removal = sc.update("u1", [arma], []);
+		release();
+		await Promise.all([check, removal]);
+		assert.deepEqual(sc.changes(), []);
+		assert.deepEqual(await sc.aviators(), []);
 	});
 
 	it("a retirement or a failed milpac read leaves the role as it is", async (t) => {
@@ -306,24 +331,24 @@ describe("winged aviators", () => {
 			const sc = await scene(t);
 			await sc.seed("u1");
 			sc.milpac("u1", position);
-			await sc.runtime.memberUpdated("u1", [arma, rank], [arma, rank2]);
+			await sc.update("u1", [arma, rank], [arma, rank2]);
 			assert.deepEqual(sc.changes(), []);
 		}
 	});
 
 	it("a role given by hand makes a winged aviator, and one taken by hand ends it", async (t) => {
 		const sc = await scene(t);
-		await sc.runtime.memberUpdated("u1", [rank], [rank, arma]);
+		await sc.update("u1", [rank], [rank, arma]);
 		assert.deepEqual(await sc.aviators(), ["u1"]);
 		sc.milpac("u1", discharged);
-		await sc.runtime.memberUpdated("u1", [rank, arma], [arma]);
+		await sc.update("u1", [rank, arma], [arma]);
 		assert.deepEqual(sc.changes(), [`remove u1 ${arma} ${reasons.discharge}`]);
 
-		await sc.runtime.memberUpdated("u2", [], [arma]);
-		await sc.runtime.memberUpdated("u2", [arma], []);
+		await sc.update("u2", [], [arma]);
+		await sc.update("u2", [arma], []);
 		assert.deepEqual(await sc.aviators(), ["u1"]);
 		sc.milpac("u2", active);
-		await sc.runtime.memberJoined("u2", []);
+		await sc.join("u2", []);
 		assert.deepEqual(sc.changes(), []);
 	});
 
@@ -392,12 +417,12 @@ describe("winged aviators", () => {
 		]);
 		// The blocker's own update holds its lock, so the pass waits there.
 		const release = sc.holdMilpac("blocker");
-		const blocked = sc.runtime.memberUpdated("blocker", [arma, rank], [arma]);
+		const blocked = sc.update("blocker", [arma, rank], [arma]);
 		sc.runtime.start();
 		await new Promise((resolve) => setImmediate(resolve));
 
 		sc.list.set("removed", []);
-		await sc.runtime.memberUpdated("removed", [arma], []);
+		await sc.update("removed", [arma], []);
 		release();
 		await blocked;
 		await sc.slept(1);
@@ -411,10 +436,10 @@ describe("winged aviators", () => {
 		assert.deepEqual(sc.changes(), [`add u1 ${dcs} ${byStaff("add")}`]);
 		await sc.seed("u1", arma);
 
-		await sc.runtime.memberUpdated("u1", [arma, dcs], [dcs]);
+		await sc.update("u1", [arma, dcs], [dcs]);
 		assert.deepEqual(await sc.aviators(arma), []);
 		assert.deepEqual(await sc.aviators(dcs), ["u1"]);
-		await sc.runtime.memberJoined("u1", []);
+		await sc.join("u1", []);
 		assert.deepEqual(sc.changes(), [`add u1 ${dcs} ${reasons.rejoin}`]);
 
 		// The startup pass records each holder under the role they hold, and a
@@ -439,8 +464,8 @@ describe("winged aviators", () => {
 		const reply = await run(sc, "add", "u1", [dcs], "DCS");
 		assert.ok(reply.startsWith("❌") && reply.includes(aviatorsOff), reply);
 		await sc.seed("u1", dcs);
-		await sc.runtime.memberJoined("u1", []);
-		await sc.runtime.memberUpdated("u1", [], [dcs]);
+		await sc.join("u1", []);
+		await sc.update("u1", [], [dcs]);
 		assert.deepEqual(sc.changes(), []);
 		assert.deepEqual(await sc.aviators(dcs), ["u1"]);
 	});
