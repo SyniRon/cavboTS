@@ -1,7 +1,7 @@
 import { desc, eq, sql } from "drizzle-orm";
 import type { Database } from "./db/index.ts";
 import { changeLog, rankRoles } from "./db/schema.ts";
-import type { Editor, Refusal } from "./immuneRoles.ts";
+import type { Editor, Refusal } from "./roleSet.ts";
 
 // The rank ladder (GLOSSARY.md): the one model that tells whether a member
 // is a Cav member and how senior they are. The ranks and their order live in

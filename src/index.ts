@@ -16,7 +16,7 @@ import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
 import { hearMetrics, metrics, readSections } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
-import { tempVoice } from "./tempVoice/discord.ts";
+import { hubs, tempVoice } from "./tempVoice/discord.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
 function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
@@ -87,6 +87,7 @@ if (env.panel)
 			roleIds,
 			roster: searchRosterByPosition,
 		},
+		hubs,
 		version: env.version,
 	});
 await client.login(env.discordToken);

@@ -8,11 +8,13 @@ import {
 // The hub joins' calls, by method and route, and the longest rate limit each
 // one waits out. A longer one fails the call, so a member in a hub hears that
 // no channel is coming. A delete fails sooner, since the check that the
-// channel is empty gets old while it waits.
+// channel is empty gets old while it waits. Discord allows a channel two
+// renames in 10 minutes, so a rename tells the panel admin at once.
 const longestWaits = new Map([
 	["POST /guilds/:id/channels", 15_000],
 	["PATCH /guilds/:id/members/:id", 15_000],
 	["DELETE /channels/:id", 1000],
+	["PATCH /channels/:id", 1000],
 ]);
 const rejectOnRateLimit = (data: RateLimitData) =>
 	data.retryAfter >

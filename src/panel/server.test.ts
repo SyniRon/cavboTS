@@ -21,12 +21,14 @@ import {
 	readRecords,
 	startReport,
 } from "../foxhole/store.ts";
-import { readImmuneRoles } from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import { readRankLadder } from "../rankLadder.ts";
+import { immuneRoles, readRoleSet } from "../roleSet.ts";
+import { createHubs, type HubChannel } from "../tempVoice/hubs.ts";
 import type { ForumUser } from "./auth.ts";
 import type { FoxholeDeps } from "./foxhole.ts";
-import { panelHandler, type Role } from "./server.ts";
+import type { Role } from "./roles.ts";
+import { panelHandler } from "./server.ts";
 
 const config: PanelConfig = {
 	host: undefined,
@@ -178,6 +180,35 @@ function fakeFoxhole() {
 	return { f, discord, members };
 }
 
+// A guild with one category and a voice channel in it.
+const guildChannels = new Map<string, HubChannel>([
+	["cat", { name: "Arma", type: "category", parentId: null }],
+	["vc", { name: "Join Arma", type: "voice", parentId: "cat" }],
+]);
+
+const fakeHubs = (db: Database) =>
+	createHubs(
+		db,
+		{
+			guild: () => ({
+				connected: true,
+				maxBitrate: 96000,
+				channels: guildChannels,
+			}),
+			create: async () => "new",
+			rename: async () => {},
+			delete: async () => {},
+		},
+		{
+			applyHub: () => {},
+			removeHub: () => {},
+			status: () => ({
+				spawned: 2,
+				failure: { at: new Date(0), cause: "no_category" },
+			}),
+		},
+	);
+
 // `runtime` stands in for parts of the Foxhole runtime.
 async function scene(
 	t: TestContext,
@@ -205,6 +236,7 @@ async function scene(
 				roleIds: foxhole.discord.roleIds,
 				roster: async () => "failed",
 			},
+			hubs: fakeHubs(db),
 			version: "1.2.3",
 			fetch: forum.fetch,
 			now: () => clock.now,
@@ -338,6 +370,7 @@ describe("the panel", () => {
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
 		assert.equal((await b.go("/api/metrics")).status, 403);
+		assert.equal((await b.go("/api/hubs")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
 		const rankSave = await b.go("/api/rank-roles", {
 			method: "PUT",
@@ -349,7 +382,15 @@ describe("the panel", () => {
 			json: { version: 0, groupId: 5 },
 		});
 		assert.equal(groupSave.status, 403);
-		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
+		const register = await b.go("/api/hubs/register", {
+			json: { channelId: "vc", baseString: "Arma" },
+		});
+		assert.equal(register.status, 403);
+		assert.deepEqual(await db.select().from(changeLog), []);
+		assert.deepEqual(await readRoleSet(db, immuneRoles), {
+			roleIds: [],
+			version: 0,
+		});
 		assert.equal((await readRankLadder(db)).version, 0);
 		assert.equal((await readFoxholeGroup(db)).version, 0);
 	});
@@ -399,7 +440,10 @@ describe("the panel", () => {
 			json: { version: 0, roleIds: ["10"] },
 		});
 		assert.equal(save.status, 403);
-		assert.deepEqual(await readImmuneRoles(db), { roleIds: [], version: 0 });
+		assert.deepEqual(await readRoleSet(db, immuneRoles), {
+			roleIds: [],
+			version: 0,
+		});
 	});
 
 	it("saves the immune roles, and refuses a save from a stale page", async (t) => {
@@ -418,7 +462,7 @@ describe("the panel", () => {
 		const stale = await b.save(0, ["11"]);
 		assert.equal(stale.status, 409);
 		assert.deepEqual(stale.json(), { refused: "stale" });
-		assert.deepEqual(await readImmuneRoles(db), {
+		assert.deepEqual(await readRoleSet(db, immuneRoles), {
 			roleIds: ["10"],
 			version: 1,
 		});
@@ -716,5 +760,112 @@ describe("the Foxhole API", () => {
 		});
 		assert.equal(preview.status, 503);
 		assert.deepEqual(preview.json(), { refused: "member-list" });
+	});
+});
+
+describe("the hubs API", () => {
+	const settings = {
+		baseString: "Arma",
+		permissionSource: "category",
+		moderatorRoleIds: ["10"],
+		userLimit: 0,
+		bitrate: 64000,
+		deleteDelayMinutes: 0,
+		enabled: true,
+		renamingAllowed: true,
+		lockingAllowed: false,
+	};
+
+	it("shows each hub with its change log, and keeps the log of a removed one", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const post = (path: string, json: unknown) =>
+			b.go(`/api/hubs/${path}`, { json });
+		const page = async () => (await b.go("/api/hubs")).json();
+
+		assert.deepEqual((await page()).voiceChannels, [
+			{ id: "vc", name: "Join Arma", category: "Arma" },
+		]);
+		const { saved: id } = (
+			await post("register", { channelId: "vc", baseString: " Arma " })
+		).json();
+		assert.equal(
+			(await post("update", { id, version: 1, settings })).status,
+			200,
+		);
+		const stale = await post("update", { id, version: 1, settings });
+		assert.equal(stale.status, 409);
+		assert.deepEqual(stale.json(), { refused: "stale" });
+		await post("moderators", { version: 0, roleIds: ["11"] });
+
+		const view = await page();
+		assert.deepEqual(view.voiceChannels, []);
+		assert.deepEqual(view.moderators.roleIds, ["11"]);
+		const [hub] = view.hubs;
+		assert.partialDeepStrictEqual(hub, {
+			...settings,
+			id,
+			version: 2,
+			channelName: "Join Arma",
+			category: "Arma",
+			broken: false,
+			spawned: 2,
+			failure: { at: new Date(0).toISOString() },
+		});
+		// A role and a channel by name, though the log stores their IDs.
+		assert.deepEqual(hub.changes[0].fields, [
+			{ field: "moderator_roles", before: null, after: "Command Staff" },
+		]);
+		assert.deepEqual(hub.changes[1].fields[0], {
+			field: "hub_channel",
+			before: null,
+			after: "Join Arma",
+		});
+
+		assert.deepEqual((await post("remove", { id, version: 2 })).json(), {
+			removed: id,
+		});
+		const after = await page();
+		assert.deepEqual(after.hubs, []);
+		assert.partialDeepStrictEqual(after.removed[0], {
+			id,
+			baseString: "Arma",
+			channelName: "Join Arma",
+			by: admin.username,
+		});
+		assert.deepEqual(
+			after.removed[0].changes.map((c: { action: string }) => c.action),
+			["remove_hub", "update_hub", "register_hub"],
+		);
+	});
+
+	it("refuses a body outside the form's bounds", async (t) => {
+		const { browser, db } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const status = async (path: string, json: unknown) =>
+			(await b.go(`/api/hubs/${path}`, { json })).status;
+		const register = (baseString: string) =>
+			status("register", { channelId: "vc", baseString });
+		assert.equal(await register("  "), 400);
+		assert.equal(await register("x".repeat(91)), 400);
+		// Two UTF-16 units each, and one character.
+		assert.equal(await register("🚦".repeat(90)), 200);
+		for (const wrong of [
+			{ userLimit: 100 },
+			{ bitrate: 7999 },
+			{ deleteDelayMinutes: 241 },
+			{ permissionSource: "none" },
+		])
+			assert.equal(
+				await status("update", {
+					id: 1,
+					version: 1,
+					settings: { ...settings, ...wrong },
+				}),
+				400,
+			);
+		assert.equal((await db.select().from(changeLog)).length, 1);
 	});
 });

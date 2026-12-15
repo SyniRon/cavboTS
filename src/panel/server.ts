@@ -12,18 +12,12 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
-import type { Change } from "../db/schema.ts";
 import type { PanelConfig } from "../env.ts";
 import {
 	foxholeGroupChanges,
 	readFoxholeGroup,
 	saveFoxholeGroup,
 } from "../foxhole/store.ts";
-import {
-	immuneRoleChanges,
-	readImmuneRoles,
-	saveImmuneRoles,
-} from "../immuneRoles.ts";
 import { log } from "../log.ts";
 import type { Section } from "../metrics/core.ts";
 import { buildReport } from "../metrics/report.ts";
@@ -34,6 +28,8 @@ import {
 	readRankLadder,
 	saveRankRoles,
 } from "../rankLadder.ts";
+import { immuneRoles, saveRoleSet } from "../roleSet.ts";
+import type { Hubs } from "../tempVoice/hubs.ts";
 import {
 	cookieOptions,
 	createSessions,
@@ -48,19 +44,18 @@ import {
 	signinCookie,
 } from "./auth.ts";
 import { type FoxholeDeps, foxholeApi } from "./foxhole.ts";
+import { hubsApi } from "./hubs.ts";
+import {
+	eligibleOf,
+	pickerRoles,
+	type Role,
+	roleNames,
+	roleSetView,
+} from "./roles.ts";
 
 // The panel (GLOSSARY.md): the bot's web UI, served from the bot's process.
 // The bot serves the client that web/ builds, a JSON API under /api, and
 // the sign-in's redirects under /auth.
-
-// A guild role as the panel reads it from discord.js, @everyone left out.
-export type Role = {
-	id: string;
-	name: string;
-	color: number;
-	position: number;
-	managed: boolean;
-};
 
 export type PanelDeps = {
 	config: PanelConfig;
@@ -72,6 +67,7 @@ export type PanelDeps = {
 	// The Metrics page's sections, or undefined while the guild is unavailable.
 	sections: () => Section[] | undefined;
 	foxhole: FoxholeDeps;
+	hubs: Hubs;
 	version: string;
 	fetch?: typeof fetch;
 	now?: () => number;
@@ -116,9 +112,6 @@ const ladderPlace = (field: string) => {
 	const i = ranks.findIndex((r) => r === field);
 	return i < 0 ? ranks.length : i;
 };
-
-const colourOf = (role: Role) =>
-	role.color ? `#${role.color.toString(16).padStart(6, "0")}` : null;
 
 const signinUrl = (cause?: Cause, next = "") => {
 	const q = new URLSearchParams();
@@ -202,37 +195,18 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 	// A panel admin can do everything a Foxhole manager can.
 	const foxholeOrAdmin = only((s) => s.admin || s.foxholeManager);
 
-	// The Settings page as the client shows it. A stored role that is no
-	// longer eligible stays until someone removes it, so it comes with why.
+	// The Settings page as the client shows it.
 	async function settingsView(roles: Role[]) {
-		const [stored, changes, rank, rankChanges, foxhole, foxholeChanges] =
+		const nameOf = roleNames(roles);
+		const [immune, rank, rankChanges, foxhole, foxholeChanges] =
 			await Promise.all([
-				readImmuneRoles(db),
-				immuneRoleChanges(db),
+				roleSetView(db, immuneRoles, nameOf),
 				readRankLadder(db),
 				rankRoleChanges(db),
 				readFoxholeGroup(db),
 				foxholeGroupChanges(db),
 			]);
-		const byId = new Map(roles.map((r) => [r.id, r]));
-		const ids = (value: unknown) =>
-			Array.isArray(value) ? value.map(String) : [];
-		const nameOf = (id: string) => byId.get(id)?.name ?? id;
-		// By ID, since two roles can share a name.
-		const diff = (value: Change | undefined) => {
-			const before = ids(value?.before);
-			const after = ids(value?.after);
-			return {
-				added: after.filter((id) => !before.includes(id)).map(nameOf),
-				removed: before.filter((id) => !after.includes(id)).map(nameOf),
-			};
-		};
 		const { roles: ladder } = rank.ladder;
-		const storedIds = new Set([
-			...stored.roleIds,
-			...Object.values(ladder.ranks),
-			...(ladder.discharged ? [ladder.discharged] : []),
-		]);
 		const roleName = (id: unknown) =>
 			typeof id === "string" ? nameOf(id) : null;
 		const groupOf = (id: unknown) => (typeof id === "number" ? id : null);
@@ -241,31 +215,14 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 		for (const id of members?.flat() ?? [])
 			holders[id] = (holders[id] ?? 0) + 1;
 		return {
-			version: stored.version,
-			immune: stored.roleIds,
-			// Highest first, as Discord lists them.
-			choices: roles
-				.filter((r) => !r.managed)
-				.toSorted((a, b) => b.position - a.position)
-				.map((r) => ({ id: r.id, name: r.name, colour: colourOf(r) })),
-			unavailable: [...storedIds].flatMap((id) => {
-				const role = byId.get(id);
-				if (role && !role.managed) return [];
-				return [
-					{
-						id,
-						name: role?.name ?? id,
-						colour: role ? colourOf(role) : null,
-						reason: role ? ("managed" as const) : ("deleted" as const),
-					},
-				];
-			}),
-			changes: changes.map((c) => ({
-				id: c.id,
-				by: c.forumUsername,
-				at: c.at.toISOString(),
-				...diff(c.diff.immune_roles),
-			})),
+			version: immune.version,
+			immune: immune.roleIds,
+			changes: immune.changes,
+			...pickerRoles(roles, [
+				...immune.roleIds,
+				...Object.values(ladder.ranks),
+				...(ladder.discharged ? [ladder.discharged] : []),
+			]),
 			// How many members hold each role, or null until the member list
 			// is complete.
 			holders: members ? holders : null,
@@ -309,10 +266,6 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			forum_user_id: session.user.user_id,
 		});
 
-	// A save may add a live role that no integration manages.
-	const eligibleOf = (roles: Role[]) =>
-		new Set(roles.filter((r) => !r.managed).map((r) => r.id));
-
 	return (
 		new Hono<PanelEnv>()
 			// What every page's rail shows, signed in or not. A deploy reads the
@@ -343,8 +296,9 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					if (!roles) return c.json({}, 503);
 					const posted = c.req.valid("json");
 					const by = editor(c.var.session);
-					const result = await saveImmuneRoles(
+					const result = await saveRoleSet(
 						db,
+						immuneRoles,
 						posted,
 						eligibleOf(roles),
 						by,
@@ -437,6 +391,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				"/foxhole",
 				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),
 			)
+			.route("/hubs", hubsApi(deps, withSession, adminOnly))
 	);
 }
 
