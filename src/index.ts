@@ -1,6 +1,7 @@
 // First, so a failed start in the imports below reaches Sentry.
 import "./sentry.ts";
 import type { Server } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import { flush } from "@sentry/node";
 import type { ClientEvents } from "discord.js";
 import { searchRosterByPosition } from "./cavApi.ts";
@@ -13,6 +14,7 @@ import { foxhole, readMembers, roleIds } from "./foxhole/discord.ts";
 import { watchGateway } from "./gatewayWatch.ts";
 import { log } from "./log.ts";
 import { memberList } from "./memberList.ts";
+import { hearMetrics, metrics } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
@@ -28,6 +30,7 @@ function listen<Name extends keyof ClientEvents>(event: EventOf<Name>) {
 for (const event of events) listen(event);
 watchGateway(client);
 hearResumedUpdates();
+hearMetrics();
 
 // The panel reads the roles from discord.js's cache, which the Guilds intent
 // keeps current.
@@ -57,6 +60,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
 		log.info("shutting_down", { signal });
 		panel?.close();
+		// Docker kills the bot after 10 s, so a database that is down must not
+		// hold the rest of the stop.
+		await Promise.race([metrics.stop(), sleep(5000)]);
 		await client.destroy();
 		await db.$client.end();
 		await flush(2000);

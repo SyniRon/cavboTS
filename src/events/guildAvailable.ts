@@ -3,6 +3,7 @@ import { db } from "../db/index.ts";
 import { env } from "../env.ts";
 import { log } from "../log.ts";
 import { memberList } from "../memberList.ts";
+import { metrics } from "../metrics/discord.ts";
 import { missingRoles, readRankLadder } from "../rankLadder.ts";
 import type { Event } from "./types.ts";
 
@@ -23,5 +24,9 @@ async function checkRankRoles(guild: Guild) {
 export default {
 	name: Events.GuildAvailable,
 	execute: (guild) =>
-		Promise.all([memberList.guildAvailable(guild), checkRankRoles(guild)]),
+		Promise.all([
+			memberList.guildAvailable(guild),
+			checkRankRoles(guild),
+			metrics.guildAvailable(),
+		]),
 } satisfies Event;
