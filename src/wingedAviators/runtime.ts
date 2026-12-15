@@ -303,6 +303,7 @@ function createGameAviators(
 				if (moves) countMove(id, -1);
 				if (ownChange(id, held, holds)) {
 					const giveReason = waiting.get(id);
+					waiting.delete(id);
 					if (giveReason && (await isAviator(id))) await check(id, giveReason);
 					return;
 				}
@@ -311,6 +312,7 @@ function createGameAviators(
 					if (!(await record(id))) return;
 					aviator = true;
 				} else if (held && !holds && aviator) {
+					waiting.delete(id);
 					await unrecord(id);
 					return;
 				}
