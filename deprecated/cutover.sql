@@ -1,17 +1,17 @@
--- Copies the Go bot's data into the TypeScript bot's tables. It only reads the
--- Go tables, and any failure, such as a second run, changes nothing. Both bots
--- must use one database.
+-- Copies the Go bot's data into the TypeScript bot's tables, which must be
+-- empty. It only reads the Go tables, and any failure, such as a second run,
+-- changes nothing. Both bots must use one database.
+--
+-- The commands use docker-compose.yml's service names.
 --
 -- 1. Stop the Go bot, which ends its open voice sessions.
--- 2. Start the TypeScript bot, which makes its tables. A warning or a panel save
---    made on it before step 3 can make the copy fail.
---    A Winged Aviator role taken by hand before step 4 comes back.
--- 3. psql "$BOT_DB_DSN" -v ON_ERROR_STOP=1 -f cutover.sql
--- 4. Restart the TypeScript bot, which reads the hubs when it starts.
+-- 2. Make the new tables with the TypeScript bot's image, without starting it:
+--    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
+-- 3. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
+-- 4. Start the TypeScript bot.
 --
 -- Rows keep their Go IDs. A warning notice's Remove button names its warning by
--- ID, and hub change logs name their hub. Each sequence goes on from the Go
--- one, so no new row takes an ID that a deleted row had.
+-- ID, and hub change logs name their hub.
 
 begin;
 
@@ -21,9 +21,6 @@ insert into bot.warnings (id, member_id, moderator_id, channel_id, message_id, r
 overriding system value
 select id, member_id, moderator_id, channel_id, nullif(message_id, ''), reason, created_at
 from public.warnings;
-
-select setval(pg_get_serial_sequence('bot.warnings', 'id'), last_value, is_called)
-from public.warnings_id_seq;
 
 -- Settings
 
@@ -55,9 +52,6 @@ select id, version, hub_channel_id, base_string, permission_source,
   user_limit, bitrate, delete_delay_minutes, enabled, renaming_allowed, locking_allowed
 from public.hubs;
 
-select setval(pg_get_serial_sequence('bot.hubs', 'id'), last_value, is_called)
-from public.hubs_id_seq;
-
 insert into bot.spawned_channels (channel_id, hub_id, number, owner_id, locked_by, lock_notice_id)
 select channel_id, hub_id, number, nullif(owner_user_id, ''), locker_user_id, lock_notice_message_id
 from public.spawned_channels;
@@ -88,9 +82,6 @@ select id, hub_id, forum_user_id, forum_username, at,
 from public.change_log
 where action in ('create', 'register', 'update', 'remove', 'moderators', 'warning_immune_roles', 'rank_roles')
   or (action = 'forum_groups' and diff ? 'foxhole_group');
-
-select setval(pg_get_serial_sequence('bot.change_log', 'id'), last_value, is_called)
-from public.change_log_id_seq;
 
 -- Foxhole. The Go column approved holds the External approval.
 
@@ -140,7 +131,7 @@ select id, action,
       jsonb_agg(
         jsonb_strip_nulls(jsonb_build_object(
           'id', m -> 'id',
-          'displayName', coalesce(nullif(m ->> 'display_name', ''), m ->> 'trooper', ''),
+          'displayName', coalesce(nullif(m ->> 'display_name', ''), nullif(m ->> 'trooper', ''), m ->> 'id'),
           'username', m -> 'username',
           'role', m -> 'role',
           'result', result,
@@ -163,47 +154,45 @@ select id, action,
 from public.foxhole_change_log
 where report is not null;
 
-select setval(pg_get_serial_sequence('bot.foxhole_log', 'id'), last_value, is_called),
-  setval(pg_get_serial_sequence('bot.foxhole_reports', 'id'), last_value, is_called)
-from public.foxhole_change_log_id_seq;
-
--- Winged aviators. The TypeScript bot recorded everyone who holds a role when it
--- started. A discharged winged aviator holds none, so only the Go row keeps
--- their status.
+-- Winged aviators. The TypeScript bot finds who holds a role by itself, but a
+-- discharged winged aviator holds none, so only this row keeps their status.
 
 insert into bot.winged_aviators (role_id, member_id)
-select role_id, user_id from public.winged_aviators
-on conflict do nothing;
+select role_id, user_id from public.winged_aviators;
 
--- Metrics. The TypeScript bot has collected some rows of its own by now, and
--- its hourly job recomputes the weeks with the copied ones.
+-- Metrics. backfilled_at stays null, so the TypeScript bot's backfill reads the
+-- messages sent between the two bots. It skips the ones copied here.
+
+insert into bot.metric_state (started_at)
+select started_at from public.metric_state;
 
 insert into bot.metric_messages (message_id, user_id, category_id, sent_at, addressed_ids)
 select message_id, user_id, category_id, sent_at, addressed_ids
-from public.metric_messages
-on conflict do nothing;
+from public.metric_messages;
 
 insert into bot.metric_voice_sessions (user_id, channel_id, category_id, role_ids, started_at, ended_at)
 select user_id, channel_id, category_id, role_ids, started_at, ended_at
-from public.metric_voice_sessions old
-where ended_at is not null
-  and not exists (
-    select from bot.metric_voice_sessions new
-    where new.user_id = old.user_id and new.started_at = old.started_at
-      and new.channel_id = old.channel_id
-  );
+from public.metric_voice_sessions
+where ended_at is not null;
 
 insert into bot.metric_member_events (user_id, kind, at)
-select user_id, kind, at from public.metric_member_events
-on conflict do nothing;
+select user_id, kind, at from public.metric_member_events;
 
 insert into bot.metric_weeks (week, category_id, messages, voice_seconds, voice_people, active)
 select week, category_id, messages, voice_seconds, voice_people, active
-from public.metric_weeks
-on conflict do nothing;
+from public.metric_weeks;
 
-update bot.metric_state new
-set started_at = least(new.started_at, old.started_at)
-from public.metric_state old;
+-- Each sequence goes on from the Go one, so no new row takes an ID that a
+-- deleted row had. Last, since a rollback doesn't undo setval.
+
+select setval(pg_get_serial_sequence('bot.warnings', 'id'), last_value, is_called)
+from public.warnings_id_seq;
+select setval(pg_get_serial_sequence('bot.hubs', 'id'), last_value, is_called)
+from public.hubs_id_seq;
+select setval(pg_get_serial_sequence('bot.change_log', 'id'), last_value, is_called)
+from public.change_log_id_seq;
+select setval(pg_get_serial_sequence('bot.foxhole_log', 'id'), last_value, is_called),
+  setval(pg_get_serial_sequence('bot.foxhole_reports', 'id'), last_value, is_called)
+from public.foxhole_change_log_id_seq;
 
 commit;

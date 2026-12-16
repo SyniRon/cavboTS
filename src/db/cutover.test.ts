@@ -9,12 +9,12 @@ import {
 	readRecords,
 	recentLog,
 } from "../foxhole/store.ts";
+import { startMetrics } from "../metrics/store.ts";
 import { rankRoleChanges, readRankLadder } from "../rankLadder.ts";
 import { immuneRoles, readRoleSet, roleSetChanges } from "../roleSet.ts";
 import {
 	changeLog,
 	hubs,
-	metricVoiceSessions,
 	spawnedChannels,
 	warnings,
 	wingedAviators,
@@ -324,31 +324,40 @@ describe("the copy of the Go bot's data", () => {
 		);
 	});
 
-	it("keeps the status of a winged aviator the new bot has not recorded", async () => {
-		const db = await goDatabase(`
-			insert into winged_aviators (guild_id, role_id, user_id) values
-				('g', 'arma', 'holder'), ('g', 'arma', 'discharged');`);
-		// The startup pass records the members who hold the role.
-		await db
-			.insert(wingedAviators)
-			.values({ roleId: "arma", memberId: "holder" });
-		await copy(db);
-		assert.deepEqual(
-			await db.select().from(wingedAviators).orderBy(wingedAviators.memberId),
-			[
-				{ roleId: "arma", memberId: "discharged" },
-				{ roleId: "arma", memberId: "holder" },
-			],
+	it("keeps the status of a discharged winged aviator, who holds no role", async () => {
+		const db = await cutOver(
+			"insert into winged_aviators (guild_id, role_id, user_id) values ('g', 'arma', 'discharged');",
 		);
+		assert.deepEqual(await db.select().from(wingedAviators), [
+			{ roleId: "arma", memberId: "discharged" },
+		]);
 	});
 
-	it("changes nothing on a second run", async () => {
+	it("keeps the start of collection, and leaves the backfill to run", async () => {
 		const db = await cutOver(`
-			insert into warnings (guild_id, member_id, moderator_id, channel_id, reason) values ('g', 'm', 'mod', 'c', 'r');
-			insert into metric_voice_sessions (user_id, channel_id, started_at, ended_at) values ('m', 'c', '2026-12-01T10:00Z', '2026-12-01T11:00Z');`);
+			insert into metric_state (started_at, backfilled_at) values ('2026-11-11T00:00:00Z', '2026-11-12T00:00:00Z');`);
+		assert.deepEqual(await startMetrics(db, new Date()), {
+			one: true,
+			startedAt: new Date("2026-11-11T00:00:00Z"),
+			backfilledAt: null,
+		});
+	});
+
+	it("leaves the new bot's rows and IDs alone on a second run", async () => {
+		const db = await cutOver(
+			"insert into metric_state (started_at) values (now());",
+		);
+		const warn = () =>
+			db.insert(warnings).values({
+				memberId: "m",
+				moderatorId: "mod",
+				channelId: "c",
+				reason: "r",
+			});
+		await warn();
 		await assert.rejects(copy(db));
 		await db.$client.exec("rollback");
-		assert.equal((await db.select().from(warnings)).length, 1);
-		assert.equal((await db.select().from(metricVoiceSessions)).length, 1);
+		await warn();
+		assert.equal((await db.select().from(warnings)).length, 2);
 	});
 });
