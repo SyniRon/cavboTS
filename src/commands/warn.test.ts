@@ -249,6 +249,10 @@ describe("/warn", () => {
 		}
 	});
 
+	it("reads the Remove button of a notice the Go bot posted", () => {
+		assert.equal(removeId.exec("warn::remove::7")?.[1], "7");
+	});
+
 	it("refuses a bot, an admin and an immune role's holder, and saves nothing", async (t) => {
 		const immuneRole = "650";
 		for (const [who, phrase] of [

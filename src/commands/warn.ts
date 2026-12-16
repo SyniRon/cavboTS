@@ -49,8 +49,9 @@ export const removed = "Removed the warning for";
 export const noticeStale = "The notice didn't update.";
 export const removedFooter = "Warning removed";
 
-// The Remove button names its warning: warn:remove:<id>.
-export const removeId = /^warn:remove:(\d+)$/;
+// The Remove button names its warning. The ID is the Go bot's, so its notices
+// work for the warnings that the cutover copied.
+export const removeId = /^warn::remove::(\d+)$/;
 
 type AnyMember =
 	| GuildMember
@@ -110,7 +111,7 @@ async function postNotice(
 			components: [
 				new ActionRowBuilder<ButtonBuilder>().addComponents(
 					new ButtonBuilder()
-						.setCustomId(`warn:remove:${warning.id}`)
+						.setCustomId(`warn::remove::${warning.id}`)
 						.setLabel("Remove this infraction")
 						.setStyle(ButtonStyle.Danger),
 				),
