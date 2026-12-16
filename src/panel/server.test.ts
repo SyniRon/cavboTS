@@ -919,14 +919,34 @@ describe("the Foxhole API", () => {
 		assert.equal(page.running?.reportId, started);
 	});
 
-	it("answers 503 while the member list is partial", async (t) => {
+	it("answers 503 while the member list is partial, with the running action still shown and stoppable", async (t) => {
 		const { browser, fx } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
+		const release = fx.hold();
+		const { started } = (
+			await post(b, "actions", {
+				kind: "purge",
+				scope: "internal",
+				pairs: [
+					{ id: "1", role: "internal" },
+					{ id: "2", role: "internal" },
+				],
+			})
+		).json();
 		fx.complete = false;
 		const page = await b.go("/api/foxhole");
 		assert.equal(page.status, 503);
-		assert.equal(page.json().memberList.status, "arriving");
+		assert.partialDeepStrictEqual(page.json(), {
+			memberList: { status: "arriving" },
+			running: { reportId: started },
+			latestReport: { id: started, outcome: "running" },
+			log: [{ id: started, outcome: "running" }],
+		});
+		assert.equal((await post(b, "stop", { reportId: started })).status, 200);
+		release();
+		assert.equal((await settled(b)).latestReport.outcome, "stopped");
+
 		const preview = await post(b, "preview", {
 			kind: "purge",
 			scope: "internal",

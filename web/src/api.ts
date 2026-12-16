@@ -229,8 +229,8 @@ export type PreviewBody = InferRequestType<
 export type Preview = InferResponseType<typeof foxhole.preview.$post, 200>;
 export type ActionBody = InferRequestType<typeof foxhole.actions.$post>["json"];
 
-// A partial member list answers 503 with its progress, which the page shows
-// while it asks again. A running action's progress is asked for every 3 s.
+// A partial member list answers 503 with its progress in place of the lists,
+// and the page asks again every 5 s. While an action runs, it asks every 3 s.
 export const foxholeQuery = queryOptions({
 	queryKey: ["foxhole"],
 	queryFn: async () => {
@@ -238,7 +238,7 @@ export const foxholeQuery = queryOptions({
 		return res.status === 200 || res.status === 503 ? res.json() : failed(res);
 	},
 	refetchInterval: ({ state: { data } }) =>
-		!data ? false : "refused" in data ? 5000 : data.running ? 3000 : false,
+		data?.running ? 3000 : data && "refused" in data ? 5000 : false,
 });
 
 export async function saveFoxholeNote(

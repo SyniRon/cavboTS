@@ -30,7 +30,7 @@ export function Joiners({ week, ao }: JoinersSearch) {
 				desc="New server members by AO role, in Zulu. A week starts Monday 0000z."
 			/>
 			{"memberList" in data ? (
-				<MemberListWait list={data.memberList} />
+				<MemberListWait list={data.memberList} then="The page loads" />
 			) : (
 				<Report report={data} search={{ week, ao }} />
 			)}

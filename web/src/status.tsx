@@ -103,12 +103,19 @@ const listText = (list: FoxholeWait["memberList"]) => {
 	}
 };
 
-// In place of a page that needs the whole member list, until it arrives.
-export function MemberListWait({ list }: { list: FoxholeWait["memberList"] }) {
+// In place of whatever needs the whole member list, until it arrives. `then`
+// says what comes back.
+export function MemberListWait({
+	list,
+	then,
+}: {
+	list: FoxholeWait["memberList"];
+	then: string;
+}) {
 	return (
 		<div className="narrow" role="status">
 			<Note tone="gray">
-				{listText(list)} The page loads once it has arrived.
+				{listText(list)} {then} once it has arrived.
 			</Note>
 		</div>
 	);
