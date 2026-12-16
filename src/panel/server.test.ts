@@ -140,6 +140,7 @@ function fakeFoxhole() {
 			foxholeMember("3", []),
 		],
 		complete: true,
+		connected: true,
 		calls: [] as string[],
 		hold() {
 			let release = () => {};
@@ -156,7 +157,7 @@ function fakeFoxhole() {
 		f.complete
 			? {
 					status: "complete",
-					connected: true,
+					connected: f.connected,
 					members: new Map(f.list.map((m) => [m.id, m])),
 				}
 			: {
@@ -230,6 +231,7 @@ async function scene(
 			config,
 			db,
 			roles: () => roles,
+			connected: () => foxhole.f.connected,
 			members: () => [["10"], ["10", "11"], ["11"]],
 			sections: () => [],
 			joiners: () => joiners.list,
@@ -531,6 +533,19 @@ describe("the panel", () => {
 		const partial = await b.go("/api/joiners");
 		assert.equal(partial.status, 503);
 		assert.equal(partial.json().memberList.partsReceived, 1);
+	});
+
+	it("still answers for Settings and Foxhole while the gateway connection is down, and says so", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		for (const path of ["/api/settings", "/api/foxhole"])
+			for (const connected of [true, false]) {
+				fx.connected = connected;
+				const page = await b.go(path);
+				assert.equal(page.status, 200);
+				assert.equal(page.json().connected, connected, path);
+			}
 	});
 
 	it("refuses a save another site sent", async (t) => {

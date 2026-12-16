@@ -257,6 +257,7 @@ export function foxholeApi(
 				);
 				return c.json(
 					{
+						connected: list.connected,
 						holders,
 						noRole,
 						counts: {
