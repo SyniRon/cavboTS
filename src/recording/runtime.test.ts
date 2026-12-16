@@ -366,6 +366,10 @@ describe("a recording stops by itself", () => {
 			refused: "starting",
 			channelId: "vc1",
 		});
+		assert.deepEqual(await s.stop("sgt"), {
+			refused: "starting",
+			channelId: "vc1",
+		});
 		await s.go("nco");
 		join.resolve();
 		await start;

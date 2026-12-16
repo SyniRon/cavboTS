@@ -377,7 +377,13 @@ export function createRecordings(
 						(event) => void hear(r, event),
 					);
 				} catch (err) {
-					log.warn("recording_not_started", { channel_id: channelId, err });
+					// A join cut short or out of time fails alone. Anything else, such as
+					// a folder that can't be made, may fail every recording.
+					const level =
+						err instanceof Error && err.name === "AbortError"
+							? "warn"
+							: "error";
+					log[level]("recording_not_started", { channel_id: channelId, err });
 					await db.delete(recordings).where(eq(recordings.id, r.id));
 					return { refused: "failed", channelId };
 				}
@@ -411,19 +417,20 @@ export function createRecordings(
 		},
 
 		// Stops the recording of the channel named, or of the one the member is
-		// in, or the only one.
+		// in, or the only one. One that is still starting counts, and is refused.
 		async stop(userId: string, named?: string): Promise<Stopped | StopRefusal> {
-			const inside = discord.member(userId)?.channelId;
-			const channelId = named ?? inside ?? "";
-			if (starting.has(channelId)) return { refused: "starting", channelId };
-			const [only, ...others] = running.values();
+			const channelIds = [...running.keys(), ...starting.keys()];
+			const [only, ...others] = channelIds;
 			if (!only) return { refused: "none_running" };
-			const r =
-				running.get(channelId) ?? (named || others.length ? undefined : only);
-			if (r) return stopAs(userId, r);
-			return named
-				? { refused: "not_recorded", channelId: named }
-				: { refused: "which", channelIds: [...running.keys()] };
+			const inside = discord.member(userId)?.channelId;
+			const channelId =
+				named ??
+				channelIds.find((id) => id === inside) ??
+				(others.length ? undefined : only);
+			if (!channelId) return { refused: "which", channelIds };
+			if (starting.has(channelId)) return { refused: "starting", channelId };
+			const r = running.get(channelId);
+			return r ? stopAs(userId, r) : { refused: "not_recorded", channelId };
 		},
 
 		// A press on a notice's Stop.
