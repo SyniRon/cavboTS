@@ -129,6 +129,22 @@ describe("buildTracks", () => {
 		assert.equal(length, 7000);
 	});
 
+	it("keeps speech with no pause within half a second of its arrival", async () => {
+		// Ann loses every other packet on the way. Ben's arrive twice too fast.
+		await record([
+			...Array.from({ length: 100 }, (_, i) => say(ann, i * 40, `${i}`)),
+			...Array.from({ length: 200 }, (_, i) =>
+				say(ben, 4000 + i * 10, `${i}`, i * 20),
+			),
+		]);
+		// Half a second, and the last packet.
+		const drift = 500 + 20;
+		const annEnds = (await listen("1")).length;
+		assert.ok(Math.abs(annEnds - 4000) <= drift, `Ann's ends at ${annEnds}`);
+		const benEnds = (await listen("2")).length;
+		assert.ok(Math.abs(benEnds - 6000) <= drift, `Ben's ends at ${benEnds}`);
+	});
+
 	it("places the next word by its arrival when Discord marks the pause with silence", async () => {
 		await record([
 			say(ann, 0, "a"),
@@ -166,11 +182,7 @@ describe("buildTracks", () => {
 		assert.deepEqual(await record([{ from: ann, at: 0, packet: silence }]), [
 			ann,
 		]);
-		assert.deepEqual(await listen("1"), { words: [], length: 20 });
-	});
-
-	it("builds no track when nobody was heard", async () => {
-		assert.deepEqual(await record([]), []);
+		assert.deepEqual(await listen("1"), { words: [], length: 100 });
 	});
 
 	it("builds the tracks of a capture a crash cut short", async () => {

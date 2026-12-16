@@ -10,7 +10,8 @@ import { sampleRate, writePage } from "./ogg.ts";
 
 export const captureFiles = (dir: string) => ({
 	// One Ogg page per packet, placed at its arrival, on a stream per speaker.
-	// An empty page follows each, placed at the packet's RTP timestamp.
+	// An empty page follows each, placed at the packet's RTP timestamp. Nothing
+	// reads it: as in Craig, it is there to diagnose a track's timing.
 	data: join(dir, "capture.data"),
 	// One line of JSON per speaker, as first heard.
 	speakers: join(dir, "capture.speakers"),

@@ -7,6 +7,8 @@ export const sampleRate = 48_000;
 // Discord's silence packet, 20 ms long.
 export const silence = Buffer.from([0xf8, 0xff, 0xfe]);
 export const silenceSamples = 960;
+// The samples a player skips at a track's start while it settles.
+export const preSkip = 3840;
 
 const headerSize = 27;
 const maxSegments = 255;
@@ -109,7 +111,7 @@ export function oggOpusTrack() {
 	head.write("OpusHead");
 	head.writeUInt8(1, 8); // version
 	head.writeUInt8(2, 9); // channels
-	head.writeUInt16LE(3840, 10); // samples a player skips while it settles
+	head.writeUInt16LE(preSkip, 10);
 	head.writeUInt32LE(sampleRate, 12);
 	const tags = Buffer.alloc(22);
 	tags.write("OpusTags");

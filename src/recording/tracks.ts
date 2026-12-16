@@ -4,7 +4,7 @@ import { type } from "arktype";
 import { captureFiles, type Speaker } from "./capture.ts";
 import {
 	oggOpusTrack,
-	packetSamples,
+	preSkip,
 	readPages,
 	silence,
 	silenceSamples,
@@ -13,7 +13,7 @@ import {
 // Builds a recording's tracks from its capture, by the rules of Craig's
 // oggsplit. Speech runs on packet after packet, so jitter in the arrivals is
 // not heard. Arrival times place it again after a pause, since Discord
-// renumbers the RTP timestamps on each new voice connection.
+// does not advance the RTP timestamps over a reconnect.
 
 // How far speech may run from its arrival times before they place it again.
 const maxDrift = 25 * silenceSamples;
@@ -38,11 +38,12 @@ async function startTrack(path: string) {
 	// Where the last speech packet arrived. Undefined after a pause.
 	let last: number | undefined;
 
-	function add(packet: Buffer) {
+	async function add(packet: Buffer) {
 		const page = ogg.add(packet);
 		if (!page) return;
 		pending.push(page);
 		size += page.length;
+		if (size >= writeSize) await write();
 	}
 	async function write() {
 		const bytes = Buffer.concat(pending);
@@ -58,17 +59,16 @@ async function startTrack(path: string) {
 				return;
 			}
 			const behind = at - ogg.position;
-			if (behind < -25 * packetSamples(packet)) return;
+			if (behind < -maxDrift) return;
 			if (last === undefined || at > last + maxDrift || behind > maxDrift)
-				while (at - ogg.position >= silenceSamples) add(silence);
+				while (at - ogg.position >= silenceSamples) await add(silence);
 			// The packet is a view of the read buffer, which a page would keep alive.
-			add(Buffer.from(packet));
+			await add(Buffer.from(packet));
 			last = at;
-			if (size >= writeSize) await write();
 		},
 		async end() {
-			// A player refuses a track with no packet in it.
-			if (ogg.position === 0) add(silence);
+			// A player finds nothing in a track that ends within the pre-skip.
+			while (ogg.position <= preSkip) await add(silence);
 			pending.push(ogg.end());
 			await write();
 		},
@@ -91,7 +91,8 @@ export async function buildTracks(dir: string): Promise<Speaker[]> {
 	try {
 		for (const { stream, id } of speakers)
 			tracks.set(stream, await startTrack(trackPath(dir, id)));
-		// Every track starts at the first packet anyone sent.
+		// Every track starts at the first packet written. As in Craig, that can be
+		// a later speaker's, since a speaker's first 15 packets wait in memory.
 		let start: number | undefined;
 		for await (const { stream, position, packet } of readPages(files.data)) {
 			if (!packet.length) continue;
