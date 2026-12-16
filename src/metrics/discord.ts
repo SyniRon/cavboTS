@@ -74,14 +74,19 @@ export function hearMetrics() {
 	);
 
 	// discord.js writes the member in a voice or message packet to its cache.
-	// One that outruns its GUILD_MEMBER_UPDATE would swallow guildMemberUpdate,
-	// which the winged aviators follow, and one after a GUILD_MEMBER_REMOVE
-	// would bring the member back. So only member packets reach the cache.
+	// For a cached member, that would swallow a later guildMemberUpdate, which the
+	// winged aviators follow. After a GUILD_MEMBER_REMOVE, the voice leave, which
+	// names no channel, would bring the member back. So only a join to voice adds
+	// a member: it can come before the member list, and the temporary voice
+	// channels read the member's roles.
 	client.ws.on(
 		GatewayDispatchEvents.VoiceStateUpdate,
 		(data: GatewayVoiceStateUpdateDispatchData) => {
 			if (data.guild_id === env.guildId) void metrics.voiceChanged(data);
-			delete data.member;
+			const cached = client.guilds.cache
+				.get(data.guild_id ?? "")
+				?.members.cache.has(data.user_id);
+			if (cached || !data.channel_id) delete data.member;
 		},
 	);
 	client.ws.on(
