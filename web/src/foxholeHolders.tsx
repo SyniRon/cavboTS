@@ -20,6 +20,7 @@ import {
 	filters,
 	type Holder,
 	matches,
+	members,
 	plural,
 	roleLabel,
 } from "./foxholeModel.ts";
@@ -259,23 +260,64 @@ const approvalRefusals = {
 	clear: "Nobody selected has an approval, so nothing was cleared.",
 };
 
+type Search = { search: string; setSearch: (search: string) => void };
+
+const SearchBox = ({ search, setSearch }: Search) => (
+	<TextInput
+		aria-label="Search name, username, ID or note"
+		placeholder="Name, username, ID or note"
+		classNames={{ input: "field", root: "search" }}
+		value={search}
+		onChange={(e) => setSearch(e.currentTarget.value)}
+	/>
+);
+
+// Under a search's results, a link to the other list when it matches too.
+function AlsoMatches({
+	search,
+	others,
+	where,
+	open,
+}: {
+	search: string;
+	others: readonly Holder[];
+	where: string;
+	open: () => void;
+}) {
+	const count = others.filter((h) => matches(h, search)).length;
+	if (!search.trim() || !count) return null;
+	return (
+		<div className="block-row">
+			<Anchor component="button" type="button" onClick={open}>
+				{`${members(count)} ${where} also ${plural(count, "matches", "match")}`}
+			</Anchor>
+		</div>
+	);
+}
+
 // The holder list (GLOSSARY.md): search, filters, flags, notes in place,
 // and the selection bar under the list. Selected members the search or
 // the filter hides head the list, so the bar acts on nobody out of sight.
 export function Holders({
 	page,
+	search,
+	setSearch,
+	filter,
+	setFilter,
+	toNoRole,
 	selection,
 	setSelection,
 	onRemove,
-}: {
+}: Search & {
 	page: FoxholePage;
+	filter: Filter;
+	setFilter: (filter: Filter) => void;
+	toNoRole: () => void;
 	selection: ReadonlySet<string>;
 	setSelection: (ids: Set<string>) => void;
 	onRemove: (role: FoxholeRole, memberIds: string[]) => void;
 }) {
 	const queryClient = useQueryClient();
-	const [search, setSearch] = useState("");
-	const [filter, setFilter] = useState<Filter>(filters[0]);
 	const [result, setResult] = useState<Result>();
 
 	const found = page.holders.filter((h) => matches(h, search));
@@ -325,13 +367,7 @@ export function Holders({
 		<Block title="Foxhole role holders">
 			<ResultLine result={result} />
 			<div className="block-row tools">
-				<TextInput
-					aria-label="Search name, username, ID or note"
-					placeholder="Name, username, ID or note"
-					classNames={{ input: "field", root: "search" }}
-					value={search}
-					onChange={(e) => setSearch(e.currentTarget.value)}
-				/>
+				<SearchBox search={search} setSearch={setSearch} />
 				<nav className="filters" aria-label="Filter the list">
 					{filters.map((f) => (
 						<button
@@ -382,6 +418,12 @@ export function Holders({
 						: "Nobody holds a Foxhole role or has an approval."}
 				</div>
 			)}
+			<AlsoMatches
+				search={search}
+				others={page.noRole}
+				where="with no role"
+				open={toNoRole}
+			/>
 			{ids.length > 0 && (
 				<div className="selbar">
 					<span className="selct">
@@ -426,12 +468,21 @@ export function Holders({
 
 // The no-role view (GLOSSARY.md): members with a note and no Foxhole role
 // or approval. Clearing a note here takes its member off the page.
-export function NoRole({ page }: { page: FoxholePage }) {
+export function NoRole({
+	page,
+	search,
+	setSearch,
+	toHolders,
+}: Search & { page: FoxholePage; toHolders: () => void }) {
 	const [result, setResult] = useState<Result>();
+	const shown = page.noRole.filter((h) => matches(h, search));
 	return (
 		<Block title="Members with a note and no Foxhole role">
 			<ResultLine result={result} />
-			{page.noRole.length ? (
+			<div className="block-row tools">
+				<SearchBox search={search} setSearch={setSearch} />
+			</div>
+			{shown.length ? (
 				<div className="scroll">
 					<table className="fx-list">
 						<thead>
@@ -441,7 +492,7 @@ export function NoRole({ page }: { page: FoxholePage }) {
 							</tr>
 						</thead>
 						<tbody>
-							{page.noRole.map((h) => (
+							{shown.map((h) => (
 								<tr key={h.id}>
 									<td className="nw">
 										<Who m={h} />
@@ -460,9 +511,17 @@ export function NoRole({ page }: { page: FoxholePage }) {
 				</div>
 			) : (
 				<div className="block-row off">
-					Nobody without a Foxhole role has a note.
+					{page.noRole.length
+						? "No member without a Foxhole role matches."
+						: "Nobody without a Foxhole role has a note."}
 				</div>
 			)}
+			<AlsoMatches
+				search={search}
+				others={page.holders}
+				where="in the holder list"
+				open={toHolders}
+			/>
 		</Block>
 	);
 }
