@@ -114,7 +114,7 @@ const outcomeLabel = (r: Pick<Report, "outcome" | "stoppedBy">) =>
 			];
 
 // While it runs, the members it hasn't reached yet aren't given up on.
-const notYetLabel = (r: Pick<Report, "outcome">) =>
+export const notYetLabel = (r: Pick<Report, "outcome">) =>
 	r.outcome === "running" ? "Still to do" : "Not attempted";
 
 // A labelled list of a report or a preview: its count, then a line each.

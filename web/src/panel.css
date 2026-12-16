@@ -792,9 +792,9 @@ a:hover {
 .flatlog .fx-mark {
 	padding-right: 0;
 }
-/* A report's row opens it. The button covers the whole row. */
+/* A report's row opens it. */
 .fx-opens {
-	position: relative;
+	cursor: pointer;
 }
 .fx-opens:hover {
 	background: var(--surface-2);
@@ -805,7 +805,7 @@ a:hover {
 	padding: 0;
 	background: none;
 	border: 0;
-	cursor: pointer;
+	cursor: inherit;
 }
 .fx-open::before {
 	content: "";
@@ -820,18 +820,6 @@ a:hover {
 	border-color: var(--gold);
 	rotate: 45deg;
 	translate: 0 -2px;
-}
-.fx-open::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-}
-.fx-open:focus-visible {
-	outline: none;
-}
-.fx-open:focus-visible::after {
-	outline: 2px solid var(--gold);
-	outline-offset: -2px;
 }
 .flatlog .fx-opened {
 	padding: 0 0 0 36px;

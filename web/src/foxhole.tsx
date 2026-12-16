@@ -9,6 +9,7 @@ import { type FoxholePage, foxholeQuery, stopAction } from "./api.ts";
 import { Block, Note, PageTitle, zulu } from "./console.tsx";
 import {
 	type Actions,
+	notYetLabel,
 	ReportLists,
 	RetryReport,
 	type Tab,
@@ -191,7 +192,7 @@ function logDetail(row: LogRow): ReactNode {
 			changed && `changed ${changed}`,
 			skipped && `skipped ${skipped}`,
 			failed && `failed ${failed}`,
-			notAttempted && `not attempted ${notAttempted}`,
+			notAttempted && `${notYetLabel(row).toLowerCase()} ${notAttempted}`,
 			row.outcome === "stopped" && `stopped by ${row.stoppedBy}`,
 			row.outcome === "running" && "running",
 			row.outcome === "restart" && "cut off before it ended",
@@ -247,15 +248,18 @@ function ChangeLog({
 							const opened = report && open.has(report.id);
 							return (
 								<Fragment key={`${row.type}-${row.id}`}>
-									<tr className={report && "fx-opens"}>
+									{/* The arrow's click, a key press included, bubbles to the row. */}
+									<tr
+										className={report && "fx-opens"}
+										onClick={report && (() => toggle(report.id))}
+									>
 										<td className="fx-mark">
 											{report && (
 												<button
 													type="button"
 													className="fx-open"
 													aria-expanded={opened}
-													aria-label={`Members of ${report.name}`}
-													onClick={() => toggle(report.id)}
+													aria-label={`Members of ${report.name}, ${zulu(new Date(report.at))}`}
 												/>
 											)}
 										</td>
