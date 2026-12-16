@@ -532,8 +532,8 @@ _Avoid_: rejection, error reply (which also covers a run that failed after
 it started).
 
 **Unsaved edit**:
-What a panel user typed into a form and has not saved, which the panel
-brings back marked not saved yet.
+What a panel user typed into a form and has not saved. It stays in the form
+when a save fails or the session has ended, and a reload drops it.
 _Avoid_: draft, kept values, kept note.
 
 **Change log**:

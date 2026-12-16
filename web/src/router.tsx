@@ -17,6 +17,7 @@ import {
 	settingsQuery,
 } from "./api.ts";
 import { Console } from "./console.tsx";
+import { hideFailure, PanelError } from "./failure.tsx";
 import { Foxhole } from "./foxhole.tsx";
 import { AddHub } from "./hubAdd.tsx";
 import { FirstHub, Hubs, Moderators, PickedHub, RemovedHub } from "./hubs.tsx";
@@ -171,7 +172,22 @@ export const router = createRouter({
 		return given.length ? `?${new URLSearchParams(given)}` : "";
 	},
 	defaultErrorComponent: PanelErrorView,
+	// A 401 shows the sign-in in place of the page, so the rail stops naming
+	// the user. A session call that is still fetching ends with no user
+	// anyway, and resetting it would cancel it.
+	defaultOnCatch: (error) => {
+		if (error instanceof PanelError && error.status === 401)
+			void queryClient.resetQueries({
+				queryKey: sessionQuery.queryKey,
+				fetchStatus: "idle",
+			});
+	},
 	defaultNotFoundComponent: NotFound,
+});
+
+// A failure's toast speaks of the page it happened on.
+router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
+	if (pathChanged) hideFailure();
 });
 
 declare module "@tanstack/react-router" {

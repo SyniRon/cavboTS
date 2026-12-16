@@ -23,7 +23,6 @@ export function HubPane({ hub, page }: { hub: Hub; page: HubsPage }) {
 	// The preview counts the channels open now, so it opens on a fresh page.
 	const preview = useMutation({
 		mutationFn: refreshHubs,
-		throwOnError: true,
 		onSuccess: () => setRemoving(true),
 	});
 	const remove = (
@@ -140,10 +139,9 @@ function HubForm({
 
 	const save = useMutation({
 		mutationFn: updateHub,
-		throwOnError: true,
 		onSuccess: async (result) => {
 			if ("refused" in result) {
-				// Nothing was saved, so a failed refresh shows its error page.
+				// Nothing was saved, so a failed refresh shows as a failure.
 				const fresh = (await refreshHubs()).hubs.find((h) => h.id === hub.id);
 				if (!fresh)
 					return notifications.show({
@@ -364,9 +362,9 @@ function RemoveHub({
 	const [refusal, setRefusal] = useState<string>();
 	const remove = useMutation({
 		mutationFn: removeHub,
-		throwOnError: true,
 		onSuccess: async (result) => {
 			if ("refused" in result) {
+				await refreshHubs();
 				if (result.refused === "stale")
 					setRefusal(
 						"Someone saved this hub after you opened this, so nothing changed. It shows the hub as it is now.",
@@ -377,14 +375,15 @@ function RemoveHub({
 						title: "Nothing changed.",
 						message: "Someone else had already removed this hub.",
 					});
-			} else
-				notifications.show({
-					color: "green",
-					title: "Removed.",
-					message: `Removed hub ${hub.baseString}.`,
-				});
+				return;
+			}
+			notifications.show({
+				color: "green",
+				title: "Removed.",
+				message: `Removed hub ${hub.baseString}.`,
+			});
 			// The address of a hub that is gone leads to its removal.
-			await refreshHubs();
+			await refreshHubs().catch(onClose);
 		},
 	});
 	const roles = hub.moderatorRoleIds.map(roleNamer(page)).join(", ");

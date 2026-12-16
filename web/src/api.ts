@@ -1,14 +1,24 @@
-import { QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+	MutationCache,
+	QueryClient,
+	queryOptions,
+} from "@tanstack/react-query";
 import { hc, type InferRequestType, type InferResponseType } from "hono/client";
 import type { PanelApi } from "../../src/panel/server.ts";
+import { hideFailure, PanelError, showFailure } from "./failure.tsx";
 
 const api = hc<PanelApi>("/api");
 
-// A failed call shows its page with Try again, so nothing retries on its
-// own. The panel never refetches behind the admin's back, as its pages
-// never reloaded themselves, except foxholeQuery while it waits on a run, and
-// it and joinersQuery while they wait on the member list.
+// A failed page load shows its page with Try again, and a failed mutation a
+// toast, so nothing retries on its own. The panel never refetches behind the
+// admin's back, as its pages never reloaded themselves, except foxholeQuery
+// while it waits on a run, and it and joinersQuery while they wait on the
+// member list.
 export const queryClient = new QueryClient({
+	mutationCache: new MutationCache({
+		onMutate: hideFailure,
+		onError: showFailure,
+	}),
 	defaultOptions: {
 		queries: {
 			retry: false,
@@ -19,30 +29,11 @@ export const queryClient = new QueryClient({
 	},
 });
 
-// A call the panel answered with something but success. A 401 asks the
-// browser to sign in again, with the cause the panel gave.
-export class PanelError extends Error {
-	readonly status: number;
-	readonly signinCause?: string;
-	constructor(status: number, signinCause?: string) {
-		super(`The panel answered ${status}`);
-		this.status = status;
-		this.signinCause = signinCause;
-	}
-}
-
 async function failed(res: {
 	status: number;
 	json(): Promise<unknown>;
 }): Promise<never> {
 	if (res.status !== 401) throw new PanelError(res.status);
-	// The session is over, so the rail stops naming its user. A session
-	// call that is still fetching ends with no user anyway, and resetting it
-	// would cancel it.
-	await queryClient.resetQueries({
-		queryKey: ["session"],
-		fetchStatus: "idle",
-	});
 	const body = await res.json().catch(() => undefined);
 	const cause =
 		typeof body === "object" &&
@@ -271,13 +262,14 @@ export async function saveApprovals(json: {
 
 export async function previewAction(json: PreviewBody) {
 	const res = await foxhole.preview.$post({ json });
-	if (
-		res.status === 200 ||
-		res.status === 422 ||
-		res.status === 502 ||
-		res.status === 503
-	)
+	if (res.status === 200 || res.status === 422 || res.status === 503)
 		return res.json();
+	if (res.status === 502) {
+		// A roster that didn't load names its refusal. The forum's own 502 is
+		// empty.
+		const body = await res.json();
+		if ("refused" in body) return body;
+	}
 	return failed(res);
 }
 

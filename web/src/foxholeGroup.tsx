@@ -48,10 +48,9 @@ export function FoxholeGroup() {
 
 	const save = useMutation({
 		mutationFn: saveFoxholeGroup,
-		throwOnError: true,
 		onSuccess: async (result, { groupId }) => {
 			if ("refused" in result) {
-				// Nothing was saved, so a failed refresh shows its error page.
+				// Nothing was saved, so a failed refresh shows as a failure.
 				const fresh = await queryClient.fetchQuery(settingsQuery);
 				if (result.refused !== "stale") return setRefusal(result.refused);
 				const text = draft?.text.trim();

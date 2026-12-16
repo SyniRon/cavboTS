@@ -1,6 +1,6 @@
-import { Button } from "@mantine/core";
 import type { Cause } from "../../src/panel/server.ts";
 import { Block, Note, PageTitle } from "./console.tsx";
+import { SigninForm } from "./failure.tsx";
 
 // What the sign-in page says for each cause the panel sends it with.
 const notes = {
@@ -68,14 +68,7 @@ export function Signin({ cause, next }: SigninSearch) {
 				)}
 				<Block
 					title="Use your 7cav.us forum account"
-					footer={
-						<form method="post" action="/auth/start">
-							{next && <input type="hidden" name="next" value={next} />}
-							<Button type="submit" variant="filled">
-								Sign in with the forum
-							</Button>
-						</form>
-					}
+					footer={<SigninForm next={next} />}
 				/>
 			</div>
 		</>
