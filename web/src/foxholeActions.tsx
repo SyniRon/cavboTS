@@ -104,7 +104,7 @@ export function useActions(
 	};
 	return { pending, note, preview, start, cancel };
 }
-type Actions = ReturnType<typeof useActions>;
+export type Actions = ReturnType<typeof useActions>;
 
 const outcomeLabel = (r: Pick<Report, "outcome" | "stoppedBy">) =>
 	r.outcome === "stopped"
@@ -112,6 +112,10 @@ const outcomeLabel = (r: Pick<Report, "outcome" | "stoppedBy">) =>
 		: { done: "Done", running: "Running", restart: "Cut off before it ended" }[
 				r.outcome
 			];
+
+// While it runs, the members it hasn't reached yet aren't given up on.
+export const notYetLabel = (r: Pick<Report, "outcome">) =>
+	r.outcome === "running" ? "Still to do" : "Not attempted";
 
 // A labelled list of a report or a preview: its count, then a line each.
 function List({
@@ -180,13 +184,8 @@ const byRole = <M extends { role: FoxholeRole; displayName: string }>(
 		),
 	);
 
-export function LatestReport({
-	report,
-	actions,
-}: {
-	report: Report;
-	actions: Actions;
-}) {
+// The members a report failed on, never attempted, skipped and changed.
+export function ReportLists({ report }: { report: Report }) {
 	const multi = report.roles.length > 1;
 	const failed = report.members.flatMap((m) =>
 		m.result === "failed" ? [m] : [],
@@ -199,65 +198,8 @@ export function LatestReport({
 	);
 	const cleared = changed.filter((m) => m.approvalCleared);
 	const pending = report.members.filter((m) => m.result === "pending");
-	// While it runs, the members it hasn't reached yet aren't given up on.
-	const notYet = report.outcome === "running" ? "Still to do" : "Not attempted";
-	const started = new Date(report.startedAt);
-	const ended = report.endedAt && new Date(report.endedAt);
-	const endText =
-		ended &&
-		(ended.toDateString() === started.toDateString()
-			? zulu(ended).split(" ").pop()
-			: zulu(ended));
-	const { retry } = report;
-	const retryCount = !retry
-		? 0
-		: retry.kind === "add"
-			? retry.text.split("\n").length
-			: retry.kind === "purge" || retry.kind === "re_add"
-				? new Set(retry.pairs?.map((p) => p.id)).size
-				: (retry.memberIds?.length ?? 0);
-
 	return (
-		<Block
-			title={`${report.name}: ${outcomeLabel(report)}`}
-			footer={
-				retry && (
-					<div className="inline">
-						<Button
-							disabled={actions.preview.isPending}
-							onClick={() =>
-								actions.preview.mutate({
-									body: retry,
-									retry: { id: report.id, name: report.name },
-									back: "actions",
-								})
-							}
-						>
-							{`Retry ${members(retryCount)}`}
-						</Button>
-						<span className="field-hint inl">
-							Opens the preview with only those {retryCount}, checked against
-							Discord now.
-						</span>
-					</div>
-				)
-			}
-		>
-			<div className="block-row">
-				Started by {report.by} at{" "}
-				<time dateTime={report.startedAt}>{zulu(started)}</time>
-				{endText && (
-					<>
-						, ended at <time dateTime={report.endedAt ?? ""}>{endText}</time>
-					</>
-				)}
-				.
-			</div>
-			<div className="block-row tally">
-				Changed <b>{report.counts.changed}</b>, skipped{" "}
-				<b>{report.counts.skipped}</b>, failed <b>{report.counts.failed}</b>,{" "}
-				{notYet.toLowerCase()} <b>{report.counts.notAttempted}</b>.
-			</div>
+		<>
 			{failed.length > 0 && (
 				<List
 					title="Failed"
@@ -273,7 +215,7 @@ export function LatestReport({
 			)}
 			{pending.length > 0 && (
 				<List
-					title={notYet}
+					title={notYetLabel(report)}
 					count={pending.length}
 					lines={byRole(pending, multi)}
 				/>
@@ -319,6 +261,89 @@ export function LatestReport({
 					]}
 				/>
 			)}
+		</>
+	);
+}
+
+// Opens the preview of a report's misses. Cancel there goes back to `back`.
+export function RetryReport({
+	report,
+	actions,
+	back,
+}: {
+	report: Report;
+	actions: Actions;
+	back: Tab;
+}) {
+	const { retry } = report;
+	if (!retry) return null;
+	const count =
+		retry.kind === "add"
+			? retry.text.split("\n").length
+			: retry.kind === "purge" || retry.kind === "re_add"
+				? new Set(retry.pairs?.map((p) => p.id)).size
+				: (retry.memberIds?.length ?? 0);
+	return (
+		<div className="inline">
+			<Button
+				disabled={actions.preview.isPending}
+				onClick={() =>
+					actions.preview.mutate({
+						body: retry,
+						retry: { id: report.id, name: report.name },
+						back,
+					})
+				}
+			>
+				{`Retry ${members(count)}`}
+			</Button>
+			<span className="field-hint inl">
+				Opens the preview with only those {count}, checked against Discord now.
+			</span>
+		</div>
+	);
+}
+
+function LatestReport({
+	report,
+	actions,
+}: {
+	report: Report;
+	actions: Actions;
+}) {
+	const started = new Date(report.startedAt);
+	const ended = report.endedAt && new Date(report.endedAt);
+	const endText =
+		ended &&
+		(ended.toDateString() === started.toDateString()
+			? zulu(ended).split(" ").pop()
+			: zulu(ended));
+
+	return (
+		<Block
+			title={`${report.name}: ${outcomeLabel(report)}`}
+			footer={
+				report.retry && (
+					<RetryReport report={report} actions={actions} back="actions" />
+				)
+			}
+		>
+			<div className="block-row">
+				Started by {report.by} at{" "}
+				<time dateTime={report.startedAt}>{zulu(started)}</time>
+				{endText && (
+					<>
+						, ended at <time dateTime={report.endedAt ?? ""}>{endText}</time>
+					</>
+				)}
+				.
+			</div>
+			<div className="block-row tally">
+				Changed <b>{report.counts.changed}</b>, skipped{" "}
+				<b>{report.counts.skipped}</b>, failed <b>{report.counts.failed}</b>,{" "}
+				{notYetLabel(report).toLowerCase()} <b>{report.counts.notAttempted}</b>.
+			</div>
+			<ReportLists report={report} />
 		</Block>
 	);
 }
