@@ -821,6 +821,9 @@ a:hover {
 	rotate: 45deg;
 	translate: 0 -2px;
 }
+.fx-open:focus-visible {
+	outline-offset: 4px;
+}
 .flatlog .fx-opened {
 	padding: 0 0 0 36px;
 }
