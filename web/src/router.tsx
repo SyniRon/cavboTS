@@ -135,8 +135,6 @@ const joinersRoute = createRoute({
 	path: "/joiners",
 	validateSearch: joinersSearch,
 	loaderDeps: ({ search: { week } }) => ({ week }),
-	// Another AO of the same week is already loaded.
-	shouldReload: ({ cause }) => cause !== "stay",
 	loader: ({ context, deps }) =>
 		context.queryClient.fetchQuery(joinersQuery(deps.week)),
 	component: function JoinersPage() {
