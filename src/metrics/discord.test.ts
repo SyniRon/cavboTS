@@ -7,7 +7,7 @@ import { hearMetrics, metrics } from "./discord.ts";
 
 // discord.js's own client, so an upgrade that moves its internals shows here.
 // Each packet goes to client.ws and then to its handler, as from the gateway.
-it("keeps the members in voice and message packets out of the cache", (t) => {
+it("caches a member from a voice or message packet only when they join voice uncached", (t) => {
 	for (const name of ["messageCreated", "voiceChanged"] as const)
 		t.mock.method(metrics, name, async () => {});
 	hearMetrics();
@@ -31,6 +31,7 @@ it("keeps the members in voice and message packets out of the cache", (t) => {
 	internals.guilds._add({
 		id: env.guildId,
 		channels: [{ id: "general", type: ChannelType.GuildText, name: "general" }],
+		roles: [{ id: "held", name: "held", permissions: "0" }],
 		members: [member("human", ["held"])],
 		voice_states: [],
 	});
@@ -56,7 +57,7 @@ it("keeps the members in voice and message packets out of the cache", (t) => {
 	});
 	dispatch("VOICE_STATE_UPDATE", {
 		user_id: "human",
-		channel_id: null,
+		channel_id: "voice",
 		member: member("human", []),
 	});
 	dispatch("VOICE_STATE_UPDATE", {
@@ -69,4 +70,12 @@ it("keeps the members in voice and message packets out of the cache", (t) => {
 	assert.deepEqual([...(guild?.members.cache.keys() ?? [])], ["human"]);
 	dispatch("GUILD_MEMBER_UPDATE", member("human", []));
 	assert.equal(updated.length, 1);
+
+	// Joins voice before the member list arrives.
+	dispatch("VOICE_STATE_UPDATE", {
+		user_id: "early",
+		channel_id: "voice",
+		member: member("early", ["held"]),
+	});
+	assert.ok(guild?.members.cache.get("early")?.roles.cache.has("held"));
 });
