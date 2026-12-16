@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import { userMention } from "discord.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { hubs, recordingRoles, recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
@@ -51,6 +51,10 @@ async function scene(t: TestContext) {
 		dmsClosed: false,
 		chatClosed: false,
 		joinFails: false,
+		// What each join and each edit of a notice waits for.
+		joining: undefined as Promise<void> | undefined,
+		editing: undefined as Promise<void> | undefined,
+		edits: 0,
 		available: true,
 		freeBytes: 2 ** 40,
 		// What the recorder of a channel tells, once the runtime has heard it.
@@ -113,6 +117,7 @@ async function scene(t: TestContext) {
 								if (event.type === "ended") inUse.delete(id);
 								hear(event);
 							});
+							await s.joining;
 							return {
 								async stop() {
 									inUse.delete(id);
@@ -136,6 +141,8 @@ async function scene(t: TestContext) {
 				return `m${channelId}`;
 			},
 			async editNotice(_, messageId, text, button) {
+				s.edits++;
+				await s.editing;
 				if (!notices.has(messageId)) throw new Error("Unknown Message");
 				notices.set(messageId, { text, button });
 			},
@@ -258,6 +265,19 @@ describe("a start", () => {
 		s.joinFails = false;
 		assert.ok(!("refused" in (await s.start("nco"))));
 	});
+
+	it("that ends before it is in leaves nothing running", async (t) => {
+		const s = await scene(t);
+		const join = Promise.withResolvers<void>();
+		s.joining = join.promise;
+		const start = s.start("nco");
+		await s.tick(0);
+		await s.fault("vc1", "server_not_found");
+		join.resolve();
+		assert.deepEqual(await start, { refused: "failed", channelId: "vc1" });
+		assert.deepEqual(await s.ended(), ["server_not_found"]);
+		assert.deepEqual(await s.stop("nco"), { refused: "none_running" });
+	});
 });
 
 describe("a member's stop", () => {
@@ -335,6 +355,28 @@ describe("a recording stops by itself", () => {
 		assert.deepEqual(s.replies, []);
 	});
 
+	it("when the last human left while the recorder was joining", async (t) => {
+		const s = await scene(t);
+		const join = Promise.withResolvers<void>();
+		s.joining = join.promise;
+		const start = s.start("nco");
+		await s.tick(0);
+		await s.tick(5000);
+		assert.deepEqual(await s.stop("nco"), {
+			refused: "starting",
+			channelId: "vc1",
+		});
+		await s.go("nco");
+		join.resolve();
+		await start;
+		const [row] = await s.rows();
+		assert.equal(row?.ended, "empty");
+		assert.equal(+row.startedAt, Date.now());
+		const { text, button } = s.lastNotice();
+		assert.ok(text.includes(`\`0:00:00\` ${stopped}: ${endedWords.empty}`));
+		assert.equal(button, undefined);
+	});
+
 	it("when the last human left during an outage", async (t) => {
 		const s = await scene(t);
 		await s.start("nco");
@@ -386,6 +428,18 @@ describe("a recording stops by itself", () => {
 			assert.deepEqual(await s.stop("nco"), { refused: "none_running" });
 		}
 	});
+
+	it("and says so when Postgres can't close its row", async (t) => {
+		const s = await scene(t);
+		await s.start("nco");
+		await s.db.execute(
+			sql`alter table bot.recordings add check (ended is null)`,
+		);
+		await s.fault("vc1", "connection_lost");
+		assert.deepEqual(await s.ended(), [null]);
+		assert.ok(s.lastNotice().text.includes(endedWords.connection_lost));
+		assert.equal(s.replies.length, 1);
+	});
 });
 
 describe("a notice", () => {
@@ -415,6 +469,23 @@ describe("a notice", () => {
 		assert.equal(s.replies.length, 1);
 		assert.ok(s.replies[0]?.includes(nothingHeard));
 		assert.deepEqual(s.recorded(), ["vc1"]);
+	});
+
+	it("has one edit waiting at most, and a warning waits for none", async (t) => {
+		const s = await scene(t);
+		await s.start("nco");
+		const edit = Promise.withResolvers<void>();
+		s.editing = edit.promise;
+		for (let i = 0; i < 5; i++) {
+			await s.tell("vc1", { type: "reconnecting" });
+			await s.tell("vc1", { type: "reconnected" });
+		}
+		await s.tell("vc1", { type: "nothing_heard" });
+		assert.equal(s.replies.length, 1);
+		edit.resolve();
+		await s.tick(0);
+		assert.equal(s.edits, 2);
+		assert.ok(s.lastNotice().text.endsWith(nothingHeard));
 	});
 
 	it("that is gone leaves the recording running and its warnings to a DM", async (t) => {

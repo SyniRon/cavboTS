@@ -37,6 +37,7 @@ export const notStarted = "The recorder couldn't join";
 export const stopped = "Stopped recording";
 export const noneRunning = "Nothing is being recorded";
 export const notRecorded = "isn't being recorded";
+export const stillStarting = "is still starting";
 export const over = "That recording has already stopped";
 export const which = "Name the channel to stop";
 export const pressFailed = "Something went wrong";
@@ -84,6 +85,8 @@ function stopText(result: Stopped | StopRefusal) {
 			return `❌ ${needRole} stop someone else's recording.`;
 		case "not_recorded":
 			return `❌ ${channelMention(result.channelId)} ${notRecorded}.`;
+		case "starting":
+			return `❌ The recording of ${channelMention(result.channelId)} ${stillStarting}. Try again in a moment.`;
 		case "which":
 			return `❌ ${which}: ${channels(result.channelIds)}.`;
 	}

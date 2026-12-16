@@ -101,9 +101,12 @@ type Running = Pick<
 	reconnecting: boolean;
 	deafened: boolean;
 	ended: boolean;
-	// The last write of the notice. They run in turn, and each one shows the
-	// recording as it is then.
+	// Settles once the notice is in the chat, or could not be posted.
+	posted: Promise<void>;
+	// The last edit of the notice. They run in turn, and each one shows the
+	// recording as it is then, so one waiting is enough.
 	shown: Promise<void>;
+	editWaits: boolean;
 	timeLimit?: NodeJS.Timeout;
 	diskCheck?: NodeJS.Timeout;
 	ending?: Promise<void>;
@@ -127,7 +130,7 @@ export type Started = {
 
 export type StopRefusal =
 	| { refused: "none_running" | "over" | "no_role" }
-	| { refused: "not_recorded"; channelId: string }
+	| { refused: "not_recorded" | "starting"; channelId: string }
 	| { refused: "which"; channelIds: string[] };
 export type Stopped = { channelId: string };
 
@@ -141,8 +144,11 @@ export function createRecordings(
 	// The recorder that each start in progress uses, by channel ID.
 	const starting = new Map<string, string>();
 
-	const note = (r: Running, what: string) =>
-		r.activity.push(`\`${timemark(Date.now() - +r.startedAt)}\` ${what}`);
+	function note(r: Running, what: string) {
+		// What the recorder tells before start() has it is at the very start.
+		const at = r.capture ? Date.now() - +r.startedAt : 0;
+		r.activity.push(`\`${timemark(at)}\` ${what}`);
+	}
 
 	const textOf = (r: Running) =>
 		noticeText({
@@ -158,7 +164,10 @@ export function createRecordings(
 
 	// A notice that someone deleted stays gone, and the recording goes on.
 	function show(r: Running) {
+		if (r.editWaits) return;
+		r.editWaits = true;
 		r.shown = r.shown.then(async () => {
+			r.editWaits = false;
 			if (!r.noticeId) return;
 			try {
 				await discord.editNotice(
@@ -176,18 +185,16 @@ export function createRecordings(
 	async function post(r: Running) {
 		try {
 			r.noticeId = await discord.postNotice(r.channelId, textOf(r), r.id);
-			await db
-				.update(recordings)
-				.set({ noticeId: r.noticeId })
-				.where(eq(recordings.id, r.id));
 		} catch (err) {
-			log.warn(
-				r.noticeId
-					? "recording_notice_not_recorded"
-					: "recording_notice_not_posted",
-				{ recording_id: r.id, err },
-			);
+			log.warn("recording_notice_not_posted", { recording_id: r.id, err });
 		}
+		await db
+			.update(recordings)
+			.set({ startedAt: r.startedAt, noticeId: r.noticeId })
+			.where(eq(recordings.id, r.id))
+			.catch((err: unknown) =>
+				log.error("recording_start_not_saved", { recording_id: r.id, err }),
+			);
 	}
 
 	const dm = (r: Running, content: string) =>
@@ -198,7 +205,7 @@ export function createRecordings(
 			);
 
 	async function warn(r: Running, text: string) {
-		await r.shown;
+		await r.posted;
 		const content = `⚠️ ${userMention(r.starterId)} ${text}`;
 		const told =
 			r.noticeId &&
@@ -338,7 +345,9 @@ export function createRecordings(
 			const recorderId = recorder.id;
 			const barred = discord.barred(channelId, recorderId);
 			if (barred) return { refused: barred, channelId, recorderId };
+			const peopled = discord.occupied(channelId);
 			starting.set(channelId, recorderId);
+			let r: Running;
 			try {
 				const [row] = await db
 					.insert(recordings)
@@ -351,13 +360,15 @@ export function createRecordings(
 					})
 					.returning();
 				if (!row) throw new Error("insert returned no row");
-				const r: Running = {
+				r = {
 					...row,
 					activity: [],
 					reconnecting: false,
 					deafened: false,
 					ended: false,
+					posted: Promise.resolve(),
 					shown: Promise.resolve(),
+					editWaits: false,
 				};
 				try {
 					r.capture = await recorder.record(
@@ -366,42 +377,49 @@ export function createRecordings(
 						(event) => void hear(r, event),
 					);
 				} catch (err) {
-					log.error("recording_not_started", { channel_id: channelId, err });
+					log.warn("recording_not_started", { channel_id: channelId, err });
 					await db.delete(recordings).where(eq(recordings.id, r.id));
 					return { refused: "failed", channelId };
 				}
+				// It ended before it was in.
+				if (r.ending) return { refused: "failed", channelId };
+				r.startedAt = new Date();
 				running.set(channelId, r);
-				log.info("recording_started", {
-					recording_id: r.id,
-					channel_id: channelId,
-					member_id: userId,
-				});
-				r.timeLimit = setTimeout(() => end(r, "time_limit"), timeLimit);
-				r.diskCheck = setInterval(() => checkDisk(r), minute);
-				const url = panelUrl && `${panelUrl}/recordings/${r.id}`;
-				r.shown = post(r);
-				await Promise.all([
-					r.shown,
-					dm(
-						r,
-						`🔴 Recording ${name(r)}.${url ? ` Once it stops, download it here: <${url}>` : ""}`,
-					),
-				]);
-				return { channelId, url, noticePosted: !!r.noticeId };
 			} finally {
 				starting.delete(channelId);
 			}
+			log.info("recording_started", {
+				recording_id: r.id,
+				channel_id: channelId,
+				member_id: userId,
+			});
+			r.timeLimit = setTimeout(() => end(r, "time_limit"), timeLimit);
+			r.diskCheck = setInterval(() => checkDisk(r), minute);
+			const url = panelUrl && `${panelUrl}/recordings/${r.id}`;
+			r.posted = post(r);
+			r.shown = r.posted;
+			await Promise.all([
+				r.posted,
+				dm(
+					r,
+					`🔴 Recording ${name(r)}.${url ? ` Once it stops, download it here: <${url}>` : ""}`,
+				),
+				// Everyone may have left while the recorder joined.
+				peopled && left(channelId),
+			]);
+			return { channelId, url, noticePosted: !!r.noticeId };
 		},
 
 		// Stops the recording of the channel named, or of the one the member is
 		// in, or the only one.
 		async stop(userId: string, named?: string): Promise<Stopped | StopRefusal> {
+			const inside = discord.member(userId)?.channelId;
+			const channelId = named ?? inside ?? "";
+			if (starting.has(channelId)) return { refused: "starting", channelId };
 			const [only, ...others] = running.values();
 			if (!only) return { refused: "none_running" };
-			const inside = discord.member(userId)?.channelId;
-			const r = named
-				? running.get(named)
-				: (running.get(inside ?? "") ?? (others.length ? undefined : only));
+			const r =
+				running.get(channelId) ?? (named || others.length ? undefined : only);
 			if (r) return stopAs(userId, r);
 			return named
 				? { refused: "not_recorded", channelId: named }

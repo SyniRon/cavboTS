@@ -29,6 +29,7 @@ import {
 	recording,
 	recordingOff,
 	runRecord,
+	stillStarting,
 	stopped,
 	which,
 } from "./record.ts";
@@ -103,6 +104,7 @@ describe("/record stop and the Stop button", () => {
 		[{ refused: "over" }, "❌", over],
 		[{ refused: "no_role" }, "❌", needRole],
 		[{ refused: "not_recorded", channelId: "5" }, "❌", notRecorded, vc],
+		[{ refused: "starting", channelId: "5" }, "❌", stillStarting, vc],
 		[{ refused: "which", channelIds: ["5", "6"] }, "❌", which, vc, other],
 	] satisfies [Stopped | StopRefusal, string, ...string[]][])
 		it(`say what came of it: ${says[0]}`, async () => {
