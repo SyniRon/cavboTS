@@ -9,9 +9,10 @@ import {
 	readRecords,
 	recentLog,
 } from "../foxhole/store.ts";
+import { readJoinersGroups } from "../joinersGroups.ts";
 import { startMetrics } from "../metrics/store.ts";
 import { rankRoleChanges, readRankLadder } from "../rankLadder.ts";
-import { immuneRoles, readRoleSet, roleSetChanges } from "../roleSet.ts";
+import { aoRoles, immuneRoles, readRoleSet } from "../roleSet.ts";
 import {
 	changeLog,
 	hubs,
@@ -81,30 +82,42 @@ describe("the copy of the Go bot's data", () => {
 		assert.equal(added?.id, 5);
 	});
 
-	it("copies the immune roles, the Foxhole group and their change logs", async () => {
+	it("copies the role sets, the forum groups and their change logs", async () => {
 		const db = await cutOver(`
 			insert into warning_immune_roles values ('g', '["a", "b"]', 4);
-			insert into forum_groups values ('g', 418, '[7]', 2);
+			insert into ao_roles values ('g', '["arma", "squad"]', 3);
+			insert into forum_groups values ('g', 418, '[12, 7]', 2);
 			insert into change_log (forum_user_id, forum_username, action, diff) values
 				(42, 'Example.R', 'warning_immune_roles', '{"warning_immune_roles": {"before": ["a"], "after": ["a", "b"]}}'),
 				(42, 'Example.R', 'forum_groups', '{"foxhole_group": {"before": 323, "after": 418}, "joiners_groups": {"before": [], "after": [7]}}'),
-				(42, 'Example.R', 'forum_groups', '{"joiners_groups": {"before": [7], "after": []}}'),
+				(42, 'Example.R', 'forum_groups', '{"joiners_groups": {"before": [7], "after": [7, 12]}}'),
+				(42, 'Example.R', 'ao_roles', '{"ao_roles": {"before": [], "after": ["arma", "squad"]}}'),
 				(42, 'Example.R', 'recording_roles', '{"recording_roles": {"before": [], "after": ["a"]}}');`);
 		assert.deepEqual(await readRoleSet(db, immuneRoles), {
 			roleIds: ["a", "b"],
 			version: 4,
 		});
+		assert.deepEqual(await readRoleSet(db, aoRoles), {
+			roleIds: ["arma", "squad"],
+			version: 3,
+		});
 		assert.deepEqual(await readFoxholeGroup(db), { groupId: 418, version: 2 });
-		const [change] = await roleSetChanges(db, immuneRoles);
-		assert.deepEqual(change?.diff, {
-			immune_roles: { before: ["a"], after: ["a", "b"] },
+		assert.deepEqual(await readJoinersGroups(db), {
+			groupIds: [7, 12],
+			version: 2,
 		});
 		const log = await db.select().from(changeLog).orderBy(changeLog.id);
 		assert.deepEqual(
-			log.map((c) => [c.action, Object.keys(c.diff)]),
+			log.map((c) => [c.action, c.diff]),
 			[
-				["immune_roles", ["immune_roles"]],
-				["foxhole_group", ["foxhole_group"]],
+				[
+					"immune_roles",
+					{ immune_roles: { before: ["a"], after: ["a", "b"] } },
+				],
+				["foxhole_group", { foxhole_group: { before: 323, after: 418 } }],
+				["joiners_groups", { joiners_groups: { before: [], after: [7] } }],
+				["joiners_groups", { joiners_groups: { before: [7], after: [7, 12] } }],
+				["ao_roles", { ao_roles: { before: [], after: ["arma", "squad"] } }],
 			],
 		);
 	});

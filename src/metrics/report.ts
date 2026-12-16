@@ -46,10 +46,56 @@ export function reportWeeks(now: number) {
 	};
 }
 
-const isoDay = (at: number) => new Date(at).toISOString().slice(0, 10);
+export const isoDay = (at: number) => new Date(at).toISOString().slice(0, 10);
 const ratio = (n: number, of: number) => (of > 0 ? n / of : null);
 const percentChange = (now: number | null, before: number | null) =>
 	now !== null && before ? Math.round((now / before - 1) * 100) : null;
+
+// Who was active when, and how each first join went on.
+export function memberActivity({
+	active,
+	events,
+}: Pick<ReportRows, "active" | "events">) {
+	const daysOf = new Map(active.map((a) => [a.userId, a.days]));
+	// Day windows leave out their end.
+	const daysIn = (userId: string, from: number, to: number) =>
+		daysOf.get(userId)?.filter((day) => day >= from && day < to) ?? [];
+	const isActive = (userId: string, from: number, to: number) =>
+		daysIn(userId, from, to).length > 0;
+
+	const timesOf = (kind: "join" | "leave") =>
+		Map.groupBy(
+			events.filter((e) => e.kind === kind),
+			(e) => e.userId,
+		);
+	const joins = timesOf("join");
+	const leaves = timesOf("leave");
+	const joinedIn = (userId: string, from: number, to: number) =>
+		joins.get(userId)?.some((e) => +e.at >= from && +e.at < to) ?? false;
+	const firstJoins = [...joins].map(([userId, times]) => ({
+		userId,
+		at: Math.min(...times.map((e) => +e.at)),
+	}));
+	const joinersIn = (from: number, to: number) =>
+		firstJoins.filter((j) => j.at >= from && j.at < to);
+	const leftInADay = (j: Joiner) =>
+		leaves.get(j.userId)?.some((e) => +e.at > j.at && +e.at <= j.at + dayMs) ??
+		false;
+	const stayed = (j: Joiner) => !leftInADay(j);
+	// Active on the day they joined or the 7 days after.
+	const talked = (j: Joiner) =>
+		isActive(j.userId, utcDay(j.at), utcDay(j.at) + 8);
+	return {
+		joins,
+		daysIn,
+		isActive,
+		joinedIn,
+		joinersIn,
+		leftInADay,
+		stayed,
+		talked,
+	};
+}
 
 export function buildReport({
 	now,
@@ -122,37 +168,18 @@ export function buildReport({
 		}),
 	});
 
-	const daysOf = new Map(active.map((a) => [a.userId, a.days]));
-	// Day windows leave out their end.
-	const daysIn = (userId: string, from: number, to: number) =>
-		daysOf.get(userId)?.filter((day) => day >= from && day < to) ?? [];
-	const isActive = (userId: string, from: number, to: number) =>
-		daysIn(userId, from, to).length > 0;
+	const {
+		joins,
+		daysIn,
+		isActive,
+		joinedIn,
+		joinersIn,
+		leftInADay,
+		stayed,
+		talked,
+	} = memberActivity({ active, events });
 	const countActive = (from: number, to: number) =>
 		active.filter(({ userId }) => isActive(userId, from, to)).length;
-
-	const timesOf = (kind: "join" | "leave") =>
-		Map.groupBy(
-			events.filter((e) => e.kind === kind),
-			(e) => e.userId,
-		);
-	const joins = timesOf("join");
-	const leaves = timesOf("leave");
-	const joinedIn = (userId: string, from: number, to: number) =>
-		joins.get(userId)?.some((e) => +e.at >= from && +e.at < to) ?? false;
-	const firstJoins = [...joins].map(([userId, times]) => ({
-		userId,
-		at: Math.min(...times.map((e) => +e.at)),
-	}));
-	const joinersIn = (from: number, to: number) =>
-		firstJoins.filter((j) => j.at >= from && j.at < to);
-	const leftInADay = (j: Joiner) =>
-		leaves.get(j.userId)?.some((e) => +e.at > j.at && +e.at <= j.at + dayMs) ??
-		false;
-	const stayed = (j: Joiner) => !leftInADay(j);
-	// Active on the day they joined or the 7 days after.
-	const talked = (j: Joiner) =>
-		isActive(j.userId, utcDay(j.at), utcDay(j.at) + 8);
 
 	const tomorrow = utcDay(now) + 1;
 	const active28 = known(

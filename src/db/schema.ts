@@ -68,6 +68,7 @@ const roleSet = (name: string) =>
 
 export const immuneRoles = roleSet("immune_roles");
 export const moderatorRoles = roleSet("moderator_roles");
+export const aoRoles = roleSet("ao_roles");
 
 // The rank roles and the Discharged role (GLOSSARY.md), in one row that the
 // panel's first save writes. No row is the role IDs in code at version 0. A
@@ -102,7 +103,9 @@ export const changeLog = bot.table(
 				| "immune_roles"
 				| "moderator_roles"
 				| "rank_roles"
+				| "ao_roles"
 				| "foxhole_group"
+				| "joiners_groups"
 				| "create_hub"
 				| "register_hub"
 				| "update_hub"
@@ -124,6 +127,18 @@ export const foxholeGroup = bot.table(
 		version: integer().notNull(),
 	},
 	(table) => [check("foxhole_group_one_row", sql`${table.one}`)],
+);
+
+// The Joiners groups (GLOSSARY.md), in one row that the panel's first save
+// writes. No row is no groups at version 0.
+export const joinersGroups = bot.table(
+	"joiners_groups",
+	{
+		one: boolean().primaryKey().default(true),
+		groupIds: integer("group_ids").array().notNull(),
+		version: integer().notNull(),
+	},
+	(table) => [check("joiners_groups_one_row", sql`${table.one}`)],
 );
 
 // A member's note and approvals (GLOSSARY.md), under the names last seen on

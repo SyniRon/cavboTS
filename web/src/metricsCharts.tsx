@@ -2,7 +2,7 @@ import { Tooltip, VisuallyHidden } from "@mantine/core";
 import { type PointerEvent, type ReactNode, useState } from "react";
 import { monthYear } from "./console.tsx";
 
-// The Metrics page's charts.
+// The charts of the Metrics and Joiners pages.
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const pad = (hour: number) => String(hour).padStart(2, "0");
@@ -14,6 +14,12 @@ export const slotLabel = (slot: number) =>
 // A count in full, and a figure under 10 to one decimal.
 export const number = (n: number) =>
 	(n < 10 ? Math.round(n * 10) / 10 : Math.round(n)).toLocaleString("en-US");
+
+// A figure not counted for long enough reads "-".
+export const shown = (value: number | null | undefined, format = number) =>
+	value === null || value === undefined ? "-" : format(value);
+
+export const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 // Shows the data-tip of whatever the pointer is on inside it.
 export function Tips({ children }: { children: ReactNode }) {
@@ -51,13 +57,18 @@ const points = (series: (number | null)[]) =>
 const line = (at: { x: number; y: number }[]) =>
 	at.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 
-// Active people in each week, the last week `monday`'s.
+// One count for each week, the last week `monday`'s. A week's tip reads its
+// count, then the unit.
 export function Spark({
 	series,
 	monday,
+	label,
+	unit,
 }: {
 	series: (number | null)[];
 	monday: string;
+	label: string;
+	unit: string;
 }) {
 	const known = points(series);
 	const values = known.map((p) => p.value);
@@ -77,7 +88,7 @@ export function Spark({
 			width="84"
 			height="22"
 			role="img"
-			aria-label={`Active people in each week: ${series.map((v) => v ?? "-").join(", ")}`}
+			aria-label={`${label}: ${series.map((v) => v ?? "-").join(", ")}`}
 		>
 			{last ? (
 				<>
@@ -94,7 +105,7 @@ export function Spark({
 					x={x - step / 2}
 					width={step}
 					height="22"
-					data-tip={`${number(value)} active, ${weekLabel(monday, series.length - 1 - i).span}`}
+					data-tip={`${number(value)} ${unit}, ${weekLabel(monday, series.length - 1 - i).span}`}
 				/>
 			))}
 		</svg>
@@ -245,6 +256,40 @@ export function VoiceByHour({ slots }: { slots: (number | null)[] }) {
 					))}
 				</tr>
 			</tfoot>
+		</table>
+	);
+}
+
+// Steps that each count some of the one before, with their share of the first.
+export function Funnel({
+	steps,
+}: {
+	steps: readonly (readonly [
+		label: string,
+		count: number | null | undefined,
+	])[];
+}) {
+	const all = steps[0]?.[1];
+	return (
+		<table className="mx-table mx-funnel">
+			<tbody>
+				{steps.map(([label, count]) => {
+					const share = all && typeof count === "number" ? count / all : null;
+					return (
+						<tr key={label}>
+							<th scope="row">{label}</th>
+							<td className="num">{shown(count)}</td>
+							<td className="num">{shown(share, percent)}</td>
+							<td>
+								<div
+									className="mx-bar"
+									style={{ width: percent(share ?? 0) }}
+								/>
+							</td>
+						</tr>
+					);
+				})}
+			</tbody>
 		</table>
 	);
 }

@@ -46,6 +46,8 @@ export type Session = {
 	user: ForumUser;
 	admin: boolean;
 	foxholeManager: boolean;
+	// In one of the Joiners groups.
+	joinersViewer: boolean;
 };
 
 type Pending = {

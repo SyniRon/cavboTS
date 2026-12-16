@@ -6,8 +6,8 @@ const api = hc<PanelApi>("/api");
 
 // A failed call shows its page with Try again, so nothing retries on its
 // own. The panel never refetches behind the admin's back, as its pages
-// never reloaded themselves, except foxholeQuery while it waits on a run or
-// the member list.
+// never reloaded themselves, except foxholeQuery while it waits on a run, and
+// it and joinersQuery while they wait on the member list.
 export const queryClient = new QueryClient({
 	defaultOptions: {
 		queries: {
@@ -89,6 +89,23 @@ export const metricsQuery = queryOptions({
 	},
 });
 
+export type JoinersReport = InferResponseType<typeof api.joiners.$get, 200>;
+
+// A partial member list answers 503 with its progress, which the page shows
+// while it asks again.
+export const joinersQuery = (week: string | undefined) =>
+	queryOptions({
+		queryKey: ["joiners", week],
+		queryFn: async () => {
+			const res = await api.joiners.$get({ query: { week } });
+			return res.status === 200 || res.status === 503
+				? res.json()
+				: failed(res);
+		},
+		refetchInterval: ({ state: { data } }) =>
+			data && "memberList" in data ? 5000 : false,
+	});
+
 export type HubsPage = InferResponseType<typeof api.hubs.$get, 200>;
 
 export const hubsQuery = queryOptions({
@@ -155,6 +172,26 @@ export async function saveImmuneRoles(json: {
 	roleIds: string[];
 }) {
 	const res = await api["immune-roles"].$put({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function saveAoRoles(json: {
+	version: number;
+	roleIds: string[];
+}) {
+	const res = await api["ao-roles"].$put({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
+export async function saveJoinersGroups(json: {
+	version: number;
+	groupIds: number[];
+}) {
+	const res = await api["joiners-groups"].$put({ json });
 	if (res.status === 200 || res.status === 409 || res.status === 422)
 		return res.json();
 	return failed(res);

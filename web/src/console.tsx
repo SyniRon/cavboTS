@@ -54,7 +54,7 @@ export function Console({ children }: { children: ReactNode }) {
 			</AppShell.Header>
 			<AppShell.Navbar className="rail">
 				{desktop && <div className="rail-mark">{mark}</div>}
-				{(user?.admin || user?.foxholeManager) && (
+				{(user?.admin || user?.foxholeManager || user?.joinersViewer) && (
 					<nav className="rail-nav">
 						{user.admin && (
 							<NavLink
@@ -74,19 +74,30 @@ export function Console({ children }: { children: ReactNode }) {
 								onClick={close}
 							/>
 						)}
-						<NavLink
-							component={Link}
-							to="/foxhole"
-							label="Foxhole"
-							active={pathname === "/foxhole"}
-							onClick={close}
-						/>
+						{(user.admin || user.foxholeManager) && (
+							<NavLink
+								component={Link}
+								to="/foxhole"
+								label="Foxhole"
+								active={pathname === "/foxhole"}
+								onClick={close}
+							/>
+						)}
 						{user.admin && (
 							<NavLink
 								component={Link}
 								to="/metrics"
 								label="Metrics"
 								active={pathname === "/metrics"}
+								onClick={close}
+							/>
+						)}
+						{(user.admin || user.joinersViewer) && (
+							<NavLink
+								component={Link}
+								to="/joiners"
+								label="Joiners"
+								active={pathname === "/joiners"}
 								onClick={close}
 							/>
 						)}

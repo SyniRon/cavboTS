@@ -10,6 +10,7 @@ import {
 	foxholeQuery,
 	frameQuery,
 	hubsQuery,
+	joinersQuery,
 	metricsQuery,
 	queryClient,
 	sessionQuery,
@@ -19,6 +20,7 @@ import { Console } from "./console.tsx";
 import { Foxhole } from "./foxhole.tsx";
 import { AddHub } from "./hubAdd.tsx";
 import { FirstHub, Hubs, Moderators, PickedHub, RemovedHub } from "./hubs.tsx";
+import { Joiners, joinersSearch } from "./joiners.tsx";
 import { Metrics } from "./metrics.tsx";
 import { Settings } from "./settings.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
@@ -58,6 +60,7 @@ const landingRoute = createRoute({
 	beforeLoad: ({ context }) => {
 		if (context.session.admin) throw redirect({ to: "/hubs" });
 		if (context.session.foxholeManager) throw redirect({ to: "/foxhole" });
+		if (context.session.joinersViewer) throw redirect({ to: "/joiners" });
 	},
 	component: NoAccess,
 });
@@ -127,6 +130,20 @@ const metricsRoute = createRoute({
 	component: Metrics,
 });
 
+const joinersRoute = createRoute({
+	getParentRoute: () => sessionRoute,
+	path: "/joiners",
+	validateSearch: joinersSearch,
+	loaderDeps: ({ search: { week } }) => ({ week }),
+	// Another AO of the same week is already loaded.
+	shouldReload: ({ cause }) => cause !== "stay",
+	loader: ({ context, deps }) =>
+		context.queryClient.fetchQuery(joinersQuery(deps.week)),
+	component: function JoinersPage() {
+		return <Joiners {...joinersRoute.useSearch()} />;
+	},
+});
+
 export const router = createRouter({
 	routeTree: rootRoute.addChildren([
 		signinRoute,
@@ -142,9 +159,17 @@ export const router = createRouter({
 			settingsRoute,
 			foxholeRoute,
 			metricsRoute,
+			joinersRoute,
 		]),
 	]),
 	context: { queryClient },
+	// Plain strings. The router's own parser reads a role ID as a number, which
+	// can't hold one.
+	parseSearch: (search) => Object.fromEntries(new URLSearchParams(search)),
+	stringifySearch: (search) => {
+		const given = Object.entries(search).filter(([, v]) => v !== undefined);
+		return given.length ? `?${new URLSearchParams(given)}` : "";
+	},
 	defaultErrorComponent: PanelErrorView,
 	defaultNotFoundComponent: NotFound,
 });

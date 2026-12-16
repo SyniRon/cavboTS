@@ -3,8 +3,11 @@ import { type ReactNode, useState } from "react";
 import { type MetricsReport, metricsQuery } from "./api.ts";
 import { Block, monthYear, PageTitle, zulu } from "./console.tsx";
 import {
+	Funnel,
 	number,
+	percent,
 	Spark,
+	shown,
 	slotLabel,
 	Tips,
 	Trend,
@@ -51,9 +54,6 @@ export function Metrics() {
 	);
 }
 
-const shown = (value: number | null | undefined, format = number) =>
-	value === null || value === undefined ? "-" : format(value);
-const percent = (share: number) => `${Math.round(share * 100)}%`;
 const change = (by: number) => `${by > 0 ? "+" : ""}${by}%`;
 
 function wait(ms: number) {
@@ -259,7 +259,12 @@ function SectionRow({
 			<th scope="row">{row.name}</th>
 			{cells}
 			<td>
-				<Spark series={row.trend} monday={week} />
+				<Spark
+					series={row.trend}
+					monday={week}
+					label="Active people in each week"
+					unit="active"
+				/>
 			</td>
 		</tr>
 	);
@@ -274,26 +279,7 @@ function NewMembers({ cohort }: { cohort: MetricsReport["cohort"] }) {
 	] as const;
 	return (
 		<Block title="New members, joined 5 to 8 weeks ago">
-			<table className="mx-table mx-funnel">
-				<tbody>
-					{steps.map(([label, count]) => {
-						const share = cohort?.joined ? (count ?? 0) / cohort.joined : null;
-						return (
-							<tr key={label}>
-								<th scope="row">{label}</th>
-								<td className="num">{shown(count)}</td>
-								<td className="num">{shown(share, percent)}</td>
-								<td>
-									<div
-										className="mx-bar"
-										style={{ width: percent(share ?? 0) }}
-									/>
-								</td>
-							</tr>
-						);
-					})}
-				</tbody>
-			</table>
+			<Funnel steps={steps} />
 			<div className="block-row mx-note">
 				Talked: sent a message or was in voice.
 			</div>

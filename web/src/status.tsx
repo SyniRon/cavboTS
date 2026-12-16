@@ -5,8 +5,8 @@ import {
 	useLocation,
 	useRouter,
 } from "@tanstack/react-router";
-import { PanelError } from "./api.ts";
-import { Block, PageTitle } from "./console.tsx";
+import { type FoxholeWait, PanelError } from "./api.ts";
+import { Block, Note, PageTitle } from "./console.tsx";
 import { isCause, Signin } from "./signin.tsx";
 
 // The page for a call the panel didn't answer with success. A 401 shows the
@@ -87,5 +87,29 @@ export function NotFound() {
 				</Block>
 			</div>
 		</>
+	);
+}
+
+const listText = (list: FoxholeWait["memberList"]) => {
+	switch (list.status) {
+		case "arriving":
+			return `Waiting for the member list from Discord${list.partsExpected ? ` (${list.partsReceived} of ${list.partsExpected})` : ""}.`;
+		case "refused":
+			return "Discord stopped the member list fetch. Cavbot2 asks again shortly.";
+		case "late":
+			return "Discord took too long to send the member list. Cavbot2 asks again shortly.";
+		case "no_guild":
+			return "Discord hasn't sent the server yet.";
+	}
+};
+
+// In place of a page that needs the whole member list, until it arrives.
+export function MemberListWait({ list }: { list: FoxholeWait["memberList"] }) {
+	return (
+		<div className="narrow" role="status">
+			<Note tone="gray">
+				{listText(list)} The page loads once it has arrived.
+			</Note>
+		</div>
 	);
 }
