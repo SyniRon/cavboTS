@@ -20,23 +20,19 @@ import { Holders, NoRole, nameList, Who } from "./foxholeHolders.tsx";
 import { type Filter, filters, rolesLabel } from "./foxholeModel.ts";
 import { MemberListWait } from "./status.tsx";
 
-// The Foxhole page (GLOSSARY.md). It waits out a partial member list, asking
-// again every 5 s.
-export function Foxhole() {
-	const { data } = useSuspenseQuery(foxholeQuery);
-	if ("refused" in data)
-		return (
-			<>
-				<PageTitle title="Foxhole" />
-				<MemberListWait list={data.memberList} />
-			</>
-		);
-	return <Page page={data} />;
-}
-
 const tabs = ["holders", "norole", "actions", "log"] as const;
 
-function Page({ page }: { page: FoxholePage }) {
+// The Foxhole page (GLOSSARY.md). Until the whole member list arrives, a
+// notice takes the place of whatever needs it.
+export function Foxhole() {
+	const { data } = useSuspenseQuery(foxholeQuery);
+	const full = "refused" in data ? undefined : data;
+	const wait = "refused" in data ? data.memberList : undefined;
+	// The last page with the lists. It stays mounted but hidden through a wait,
+	// so what was typed, picked or previewed is still there after it.
+	const [page, setPage] = useState<FoxholePage>();
+	if (full && full !== page) setPage(full);
+
 	const [tab, setTab] = useState<Tab>("holders");
 	// Holders and No role share the search.
 	const [search, setSearch] = useState("");
@@ -48,21 +44,21 @@ function Page({ page }: { page: FoxholePage }) {
 	return (
 		<>
 			<PageTitle title="Foxhole" />
-			{!page.connected && (
+			{full && !full.connected && (
 				<Note tone="gray">
 					Cavbot2 has lost its connection to Discord. The holder list may be out
 					of date.
 				</Note>
 			)}
-			{page.missingRoles.length > 0 && (
+			{full && full.missingRoles.length > 0 && (
 				<Note tone="gray">
-					The server has no {rolesLabel(page.missingRoles)} Foxhole role, so
+					The server has no {rolesLabel(full.missingRoles)} Foxhole role, so
 					nothing can give or take it.
 				</Note>
 			)}
-			{page.running && (
+			{data.running && (
 				<Running
-					running={page.running}
+					running={data.running}
 					toActions={tab === "actions" ? undefined : () => setTab("actions")}
 				/>
 			)}
@@ -76,49 +72,64 @@ function Page({ page }: { page: FoxholePage }) {
 			>
 				<Tabs.List>
 					<Tabs.Tab value="holders">
-						Holders <span className="ct">{page.counts.all}</span>
+						Holders {full && <span className="ct">{full.counts.all}</span>}
 					</Tabs.Tab>
 					<Tabs.Tab value="norole">
-						No role <span className="ct">{page.counts.noRole}</span>
+						No role {full && <span className="ct">{full.counts.noRole}</span>}
 					</Tabs.Tab>
 					<Tabs.Tab value="actions">War actions</Tabs.Tab>
 					<Tabs.Tab value="log">Change log</Tabs.Tab>
 				</Tabs.List>
 				<Tabs.Panel value="holders">
-					<Holders
-						page={page}
-						search={search}
-						setSearch={setSearch}
-						filter={filter}
-						setFilter={setFilter}
-						toNoRole={() => setTab("norole")}
-						selection={selection}
-						setSelection={setSelection}
-						onRemove={(role, memberIds) =>
-							actions.preview.mutate({
-								body: { kind: "removal", role, memberIds },
-								back: "holders",
-							})
-						}
-					/>
+					{wait && <MemberListWait list={wait} then="The holders show" />}
+					<div hidden={!!wait}>
+						{page && (
+							<Holders
+								page={page}
+								search={search}
+								setSearch={setSearch}
+								filter={filter}
+								setFilter={setFilter}
+								toNoRole={() => setTab("norole")}
+								selection={selection}
+								setSelection={setSelection}
+								onRemove={(role, memberIds) =>
+									actions.preview.mutate({
+										body: { kind: "removal", role, memberIds },
+										back: "holders",
+									})
+								}
+							/>
+						)}
+					</div>
 				</Tabs.Panel>
 				<Tabs.Panel value="norole">
-					<NoRole
-						page={page}
-						search={search}
-						setSearch={setSearch}
-						toHolders={() => {
-							// The link counts matches under every filter.
-							setFilter(filters[0]);
-							setTab("holders");
-						}}
-					/>
+					{wait && <MemberListWait list={wait} then="The members show" />}
+					<div hidden={!!wait}>
+						{page && (
+							<NoRole
+								page={page}
+								search={search}
+								setSearch={setSearch}
+								toHolders={() => {
+									// The link counts matches under every filter.
+									setFilter(filters[0]);
+									setTab("holders");
+								}}
+							/>
+						)}
+					</div>
 				</Tabs.Panel>
 				<Tabs.Panel value="actions">
-					<WarActions page={page} actions={actions} />
+					<WarActions
+						page={page}
+						wait={wait}
+						report={data.latestReport}
+						actions={actions}
+					/>
 				</Tabs.Panel>
 				<Tabs.Panel value="log">
-					<ChangeLog log={page.log} actions={actions} />
+					<ChangeLog log={data.log} actions={actions} />
 				</Tabs.Panel>
 			</Tabs>
 		</>

@@ -171,6 +171,39 @@ const logView = (entry: LogEntry, live: number | undefined) =>
 				...reportView(entry.report, live),
 			};
 
+// The running action, the latest report and the change log. None of them
+// needs the member list.
+async function readActivity(db: Database, runtime: FoxholeRuntime) {
+	const reports = () => Promise.all([latestReport(db), recentLog(db)]);
+	let [latest, entries] = await reports();
+	let live = runtime.liveReportId();
+	let running = runtime.status();
+	// An action that ended after the read above wrote its end before it
+	// freed the slot, so a second read shows it ended. One that started
+	// during that read is live in the runtime read after it.
+	if (latest && latest.endedAt === null && latest.id !== live) {
+		[latest, entries] = await reports();
+		live = runtime.liveReportId();
+		running = runtime.status();
+	}
+	return {
+		running: running
+			? { ...running, left: estimate(running.toChange).text }
+			: null,
+		latestReport: latest ? reportView(latest, live) : null,
+		// The two reads can straddle an action's end, so the log shows the
+		// latest report as read for latestReport.
+		log: entries.map((e) =>
+			logView(
+				latest && e.type === "report" && e.report.id === latest.id
+					? { ...e, report: latest }
+					: e,
+				live,
+			),
+		),
+	};
+}
+
 // What a re-add would do with each role's approvals, and the approvals a
 // re-add's Confirm posts.
 function reAddOf(holders: readonly HolderRow[]) {
@@ -218,33 +251,25 @@ export function foxholeApi(
 	return (
 		new Hono<PanelEnv>()
 			.use(...gate)
-			// The page. A partial member list answers 503 with its progress,
-			// and the client asks again.
+			// The page. A partial member list answers 503 with its progress in
+			// place of the lists, and the client asks again.
 			.get("/", async (c) => {
 				const list = deps.members();
 				if (list.status !== "complete")
 					return c.json(
-						{ refused: "member-list" as const, memberList: list },
+						{
+							refused: "member-list" as const,
+							memberList: list,
+							...(await readActivity(db, deps.runtime)),
+						},
 						503,
 					);
 				const roleIds = deps.roleIds();
-				const reports = () => Promise.all([latestReport(db), recentLog(db)]);
-				const [records, { ladder }, read] = await Promise.all([
+				const [records, { ladder }, activity] = await Promise.all([
 					readRecords(db),
 					readRankLadder(db),
-					reports(),
+					readActivity(db, deps.runtime),
 				]);
-				let [latest, entries] = read;
-				let live = deps.runtime.liveReportId();
-				let running = deps.runtime.status();
-				// An action that ended after the read above wrote its end before it
-				// freed the slot, so a second read shows it ended. One that started
-				// during that read is live in the runtime read after it.
-				if (latest && latest.endedAt === null && latest.id !== live) {
-					[latest, entries] = await reports();
-					live = deps.runtime.liveReportId();
-					running = deps.runtime.status();
-				}
 				const { holders, noRole } = holderList(
 					list.members,
 					records,
@@ -266,23 +291,7 @@ export function foxholeApi(
 						},
 						reAdd: reAddOf(holders),
 						missingRoles: foxholeRoles.filter((r) => !roleIds[r]),
-						running: running
-							? {
-									...running,
-									left: estimate(running.toChange).text,
-								}
-							: null,
-						latestReport: latest ? reportView(latest, live) : null,
-						// The two reads can straddle an action's end, so the log shows
-						// the latest report as read for latestReport.
-						log: entries.map((e) =>
-							logView(
-								latest && e.type === "report" && e.report.id === latest.id
-									? { ...e, report: latest }
-									: e,
-								live,
-							),
-						),
+						...activity,
 					},
 					200,
 				);

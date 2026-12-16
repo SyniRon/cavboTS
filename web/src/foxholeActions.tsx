@@ -5,6 +5,7 @@ import type { FoxholeRole, PurgeScope } from "../../src/foxhole/core.ts";
 import {
 	type ActionBody,
 	type FoxholePage,
+	type FoxholeWait,
 	foxholeQuery,
 	type Preview,
 	type PreviewBody,
@@ -24,6 +25,7 @@ import {
 	rolesLabel,
 	units,
 } from "./foxholeModel.ts";
+import { MemberListWait } from "./status.tsx";
 
 export type Tab = "holders" | "norole" | "actions" | "log";
 type Report = NonNullable<FoxholePage["latestReport"]>;
@@ -944,28 +946,37 @@ function PreviewBlock({
 
 export function WarActions({
 	page,
+	wait,
+	report,
 	actions,
 }: {
-	page: FoxholePage;
+	page: FoxholePage | undefined;
+	wait: FoxholeWait["memberList"] | undefined;
+	report: Report | null;
 	actions: Actions;
 }) {
 	return (
 		<>
 			{actions.note && <Note tone="red">{actions.note}</Note>}
-			{actions.pending && (
-				<PreviewBlock
-					key={actions.pending.seq}
-					pending={actions.pending}
-					page={page}
-					actions={actions}
-				/>
+			{page && actions.pending && (
+				<div hidden={!!wait}>
+					<PreviewBlock
+						key={actions.pending.seq}
+						pending={actions.pending}
+						page={page}
+						actions={actions}
+					/>
+				</div>
 			)}
+			{report && (
+				<div hidden={!!actions.pending && !wait}>
+					<LatestReport report={report} actions={actions} />
+				</div>
+			)}
+			{wait && <MemberListWait list={wait} then="You can start an action" />}
 			{/* Kept mounted under a preview, so Cancel hands back what was typed. */}
-			<div hidden={!!actions.pending}>
-				{page.latestReport && (
-					<LatestReport report={page.latestReport} actions={actions} />
-				)}
-				<ActionBlocks page={page} actions={actions} />
+			<div hidden={!!actions.pending || !!wait}>
+				{page && <ActionBlocks page={page} actions={actions} />}
 			</div>
 		</>
 	);
