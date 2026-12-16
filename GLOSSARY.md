@@ -672,6 +672,12 @@ recording in a channel they are in, and start one if they are Cav members.
 With none set, nobody can record.
 _Avoid_: recorder role, record permission, recording permission.
 
+**Capture**:
+The raw file of a recording, holding every packet its recorder heard and when
+each arrived. The bot builds the tracks from it once the recording ends, and
+can build them again.
+_Avoid_: raw recording, dump, log.
+
 **Track**:
 One speaker's audio for the whole of a recording, silent wherever they were
 not talking, so every track in a recording lines up from its start. A
