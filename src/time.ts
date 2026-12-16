@@ -30,6 +30,10 @@ export function timeSince(from: Date, to: Date) {
 	return parts.join(", ") || "0 days";
 }
 
+// 2026-12-16 23:05:09z
+export const zuluStamp = (at: Date) =>
+	`${at.toISOString().slice(0, 19).replace("T", " ")}z`;
+
 export const dayMs = 86_400_000;
 // A day is a UTC calendar date, counted from the epoch.
 export const utcDay = (at: Date | number) => Math.floor(+at / dayMs);

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { userMention } from "discord.js";
 import { eq, sql } from "drizzle-orm";
 import { hubs, recordingRoles, recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
+import { captureFiles } from "./capture.ts";
 import {
 	deafened,
 	endedWords,
@@ -22,6 +26,8 @@ const minute = 60_000;
 // A guild with the channels vc1 to vc3, text and hub, where nco holds the
 // recording role and pvt does not. Two recorders are free.
 async function scene(t: TestContext) {
+	const dir = await mkdtemp(join(tmpdir(), "recordings-"));
+	t.after(() => rm(dir, { recursive: true }));
 	for (const level of ["info", "warn", "error"] as const)
 		t.mock.method(log, level, () => {});
 	const db = await testDatabase();
@@ -36,11 +42,14 @@ async function scene(t: TestContext) {
 	// Each recorder in a channel, and how it tells of what happens there.
 	const inside = new Map<string, (event: RecordingEvent) => void>();
 	const dirs: string[] = [];
+	const built: number[] = [];
 	const notices = new Map<string, { text: string; button?: number }>();
 	const replies: string[] = [];
 	const dms: string[] = [];
 	const s = {
 		db,
+		dir,
+		built,
 		voice,
 		recorders: recorders as string[] | undefined,
 		dirs,
@@ -157,7 +166,11 @@ async function scene(t: TestContext) {
 			},
 			freeBytes: async () => s.freeBytes,
 		},
-		{ dir: "/recordings", panelUrl: "https://panel.example" },
+		{
+			dir,
+			panelUrl: "https://panel.example",
+			build: (id) => built.push(id),
+		},
 	);
 	voice.set("nco", "vc1");
 	return Object.assign(s, runtime);
@@ -172,7 +185,7 @@ describe("a start", () => {
 			url,
 			noticePosted: true,
 		});
-		assert.deepEqual(s.dirs, ["/recordings/1"]);
+		assert.deepEqual(s.dirs, [join(s.dir, "1")]);
 		assert.equal(s.lastNotice().button, 1);
 		assert.ok(s.lastNotice().text.includes(userMention("nco")));
 		assert.equal(s.dms.length, 1);
@@ -289,7 +302,7 @@ describe("a member's stop", () => {
 		const [row] = await s.rows();
 		assert.equal(+(row?.stoppedAt ?? 0), Date.now());
 		assert.equal(row?.ended, "member");
-		assert.equal(row?.files, "building");
+		assert.deepEqual(s.built, [1]);
 		const { text, button } = s.lastNotice();
 		assert.ok(text.includes(`\`1:05:09\` ${stopped} by ${userMention("sgt")}`));
 		assert.equal(button, undefined);
@@ -501,5 +514,72 @@ describe("a notice", () => {
 		s.dmsClosed = true;
 		await s.fault("vc1", "connection_lost");
 		assert.deepEqual(await s.ended(), ["connection_lost"]);
+	});
+});
+
+describe("a restart", () => {
+	// A row the last process left open, with its capture last written 90 minutes
+	// in.
+	async function leftOpen(s: Awaited<ReturnType<typeof scene>>) {
+		const [row] = await s.db
+			.insert(recordings)
+			.values({
+				channelId: "vc1",
+				channelName: "Channel vc1",
+				starterId: "nco",
+				starterName: "Name.nco",
+				recorderId: "r1",
+				noticeId: "mvc1",
+				startedAt: new Date(Date.now() - 600 * minute),
+			})
+			.returning();
+		assert.ok(row);
+		const stoppedAt = new Date(+row.startedAt + 90 * minute);
+		const dir = join(s.dir, String(row.id));
+		await mkdir(dir);
+		await writeFile(captureFiles(dir).data, "");
+		await utimes(captureFiles(dir).data, stoppedAt, stoppedAt);
+		return stoppedAt;
+	}
+
+	it("closes what it cut short at the capture's end, builds it and tells the starter", async (t) => {
+		const s = await scene(t);
+		const stoppedAt = await leftOpen(s);
+		s.notices.set("mvc1", { text: "", button: 1 });
+		await s.load();
+		assert.deepEqual(s.built, []);
+		await s.guildAvailable();
+		const [row] = await s.rows();
+		assert.partialDeepStrictEqual(row, { ended: "restart", stoppedAt });
+		assert.deepEqual(s.built, [1]);
+		const { text, button } = s.lastNotice();
+		assert.ok(text.includes(`\`1:30:00\` ${stopped}: ${endedWords.restart}`));
+		assert.equal(button, undefined);
+		assert.equal(s.replies.length, 1);
+		assert.deepEqual(s.dms, []);
+	});
+
+	it("tells the starter by DM when the notice is gone", async (t) => {
+		const s = await scene(t);
+		await leftOpen(s);
+		await s.load();
+		await s.guildAvailable();
+		assert.equal(s.dms.length, 1);
+		assert.ok(s.dms[0]?.includes(endedWords.restart));
+	});
+
+	it("leaves alone what had stopped, and what this process records", async (t) => {
+		const s = await scene(t);
+		await s.start("nco");
+		await s.stop("nco");
+		await leftOpen(s);
+		await s.load();
+		await s.start("nco");
+		await s.guildAvailable();
+		await s.guildAvailable();
+		assert.deepEqual(await s.ended(), ["member", "restart", null]);
+		assert.deepEqual(s.recorded(), ["vc1"]);
+		assert.deepEqual(s.built, [1, 2]);
+		assert.deepEqual(await s.stop("nco"), { channelId: "vc1" });
 	});
 });

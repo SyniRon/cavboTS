@@ -15,6 +15,7 @@ import {
 	Client,
 	Events,
 	GatewayIntentBits,
+	GatewayOpcodes,
 	type Guild,
 	Status,
 	type VoiceState,
@@ -82,6 +83,7 @@ async function joinVoice(
 	const player = createAudioPlayer();
 	player.on("error", (err) => log.warn("chime_failed", { ...line, err }));
 	let stopListening = () => {};
+	let unreadable = false;
 	return {
 		listen(events) {
 			let closeCode: number | undefined;
@@ -141,10 +143,12 @@ async function joinVoice(
 							packet,
 						),
 					)
-					// It ends this subscription.
-					.on("error", (err) =>
-						log.warn("voice_packet_unreadable", { ...line, err }),
-					)
+					// It ends this subscription. Only a recording's first is logged.
+					.on("error", (err) => {
+						if (unreadable) return;
+						unreadable = true;
+						log.warn("voice_packet_unreadable", { ...line, err });
+					})
 					// "start" comes only after a pause, so it misses a speaker who goes on.
 					.on("close", () => {
 						if (
@@ -220,6 +224,32 @@ function createRecorder(token: string, place: number) {
 			? found
 			: undefined;
 	};
+
+	// A killed process, or a stop while the gateway was down, leaves the
+	// recorder in its channel.
+	function leaveUnlessBusy() {
+		const here = guild();
+		const channelId = here?.voiceStates.cache.get(accountId(token))?.channelId;
+		if (busy || !here || !channelId) return;
+		log.info("recorder_left_behind", {
+			recorder: place,
+			channel_id: channelId,
+		});
+		// Discord ignores a leave by another gateway session than the one that
+		// joined, so this one joins first.
+		for (const channel_id of [channelId, null])
+			here.shard.send({
+				op: GatewayOpcodes.VoiceStateUpdate,
+				d: {
+					guild_id: here.id,
+					channel_id,
+					self_deaf: false,
+					self_mute: false,
+				},
+			});
+	}
+	client.on(Events.ShardReady, leaveUnlessBusy);
+	client.on(Events.ShardResume, leaveUnlessBusy);
 
 	return {
 		id: accountId(token),

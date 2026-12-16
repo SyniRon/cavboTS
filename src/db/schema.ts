@@ -281,7 +281,10 @@ export const recordings = bot.table("recordings", {
 	ended: text().$type<Ended>(),
 	speakers: jsonb().$type<Speaker[]>().notNull().default([]),
 	files: text()
-		.$type<"building" | "ready" | "failed">()
+		// With mix_failed the tracks and the info file are there, and only the
+		// mix is missing. With failed nothing is but the capture, and setting
+		// "building" by hand builds it again at the next start.
+		.$type<"building" | "ready" | "mix_failed" | "failed">()
 		.notNull()
 		.default("building"),
 	// Null when the recording has no share link.

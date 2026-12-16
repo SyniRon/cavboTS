@@ -18,6 +18,8 @@ RUN pnpm build
 
 FROM node:26-alpine
 WORKDIR /app
+# Builds a recording's mix.
+RUN apk add --no-cache ffmpeg
 # The release tag, which the panel shows.
 ARG VERSION=dev
 ENV NODE_ENV=production VERSION=$VERSION

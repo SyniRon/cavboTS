@@ -22,6 +22,7 @@ import {
 } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
 import { recorders } from "./recording/discord.ts";
+import { recordingFiles, recordings } from "./recording/recordings.ts";
 import { hubs, tempVoice } from "./tempVoice/discord.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
@@ -86,6 +87,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 // A database that cannot be reached, migrated or read stops the bot before login.
 await migrateDatabase();
 await tempVoice.load();
+await recordings.load();
+await recordingFiles.start();
 if (env.panel)
 	panel = await startPanel({
 		config: env.panel,

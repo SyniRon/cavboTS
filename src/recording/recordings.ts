@@ -4,6 +4,8 @@ import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
 import { recorders } from "./discord.ts";
+import { createRecordingFiles } from "./files.ts";
+import { mix } from "./mix.ts";
 import { stopRow } from "./notice.ts";
 import { createRecordings } from "./runtime.ts";
 
@@ -22,6 +24,11 @@ function chat(channelId: string) {
 	if (!channel) throw new Error(`channel ${channelId} is not available`);
 	return channel;
 }
+
+export const recordingFiles = createRecordingFiles(db, {
+	dir: env.recordingsDir,
+	mix,
+});
 
 export const recordings = createRecordings(
 	db,
@@ -76,5 +83,9 @@ export const recordings = createRecordings(
 			return bavail * bsize;
 		},
 	},
-	{ dir: env.recordingsDir, panelUrl: env.panel?.baseUrl },
+	{
+		dir: env.recordingsDir,
+		panelUrl: env.panel?.baseUrl,
+		build: recordingFiles.build,
+	},
 );

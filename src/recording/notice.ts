@@ -10,12 +10,20 @@ import type { EndReason } from "./recorder.ts";
 // The recording notice (GLOSSARY.md) and its Stop button.
 
 // How a recording ended, as its row keeps it.
-export type Ended = EndReason | "member" | "empty" | "time_limit" | "disk_full";
+export type Ended =
+	| EndReason
+	| "member"
+	| "empty"
+	| "time_limit"
+	| "disk_full"
+	| "restart";
 
-export const endedWords: Record<Exclude<Ended, "member">, string> = {
+export const endedWords: Record<Ended, string> = {
+	member: "a member stopped it",
 	empty: "everyone left",
 	time_limit: "6 hours is the limit",
 	disk_full: "the disk is almost full",
+	restart: "the bot restarted",
 	moved: "a moderator moved the recorder",
 	// Discord tells the recorder the same of both.
 	disconnected: "a moderator disconnected the recorder or deleted the channel",

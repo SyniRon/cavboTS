@@ -13,7 +13,7 @@ import {
 } from "../cavApi.ts";
 import { db } from "../db/index.ts";
 import { log } from "../log.ts";
-import { dayMs, isoDay, utcDay, utcDayOf } from "../time.ts";
+import { dayMs, isoDay, utcDay, utcDayOf, zuluStamp } from "../time.ts";
 import { type Line, listPages, sendPages } from "./pagedList.ts";
 import { lookupFailed, noTroopers } from "./replies.ts";
 import { rosterUnreadable } from "./rosterReport.ts";
@@ -281,7 +281,7 @@ export function awolPages(report: AwolReport) {
 export function awolFile(report: AwolReport, now: Date) {
 	const header = [
 		`AWOL report for ${report.position}`,
-		`Generated ${now.toISOString().slice(0, 19).replace("T", " ")}z`,
+		`Generated ${zuluStamp(now)}`,
 		footer(report),
 	];
 	const body = byTier(report.rows).flatMap(({ heading, row }, i, all) => [
