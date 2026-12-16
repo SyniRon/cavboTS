@@ -22,7 +22,7 @@ const refusals = {
 };
 
 // Postgres's integer tops out at 2^31 - 1.
-const groupIdOf = (text: string) => {
+export const groupIdOf = (text: string) => {
 	const id = /^\d+$/.test(text) ? Number(text) : 0;
 	return id > 0 && id <= 2 ** 31 - 1 ? id : undefined;
 };

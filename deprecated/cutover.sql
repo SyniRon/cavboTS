@@ -10,8 +10,8 @@
 -- 3. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
 -- 4. Start the TypeScript bot.
 --
--- Rows keep their Go IDs. A warning notice's Remove button names its warning by
--- ID, and hub change logs name their hub.
+-- Rows keep their Go IDs, except the change log's. A warning notice's Remove
+-- button names its warning by ID, and hub change logs name their hub.
 
 begin;
 
@@ -39,8 +39,15 @@ select
   version
 from public.rank_roles;
 
+insert into bot.ao_roles (role_ids, version)
+select role_ids, version from public.ao_roles;
+
 insert into bot.foxhole_group (group_id, version)
 select foxhole_group_id, version from public.forum_groups;
+
+insert into bot.joiners_groups (group_ids, version)
+select array(select jsonb_array_elements_text(joiners_group_ids)::integer order by 1), version
+from public.forum_groups;
 
 -- Hubs and their open channels
 
@@ -57,16 +64,18 @@ select channel_id, hub_id, number, nullif(owner_user_id, ''), locker_user_id, lo
 from public.spawned_channels;
 
 -- The change log of the settings and hubs above. The diffs of the immune roles
--- and the rank roles have other keys in Go.
+-- and the rank roles have other keys in Go. One Go save of the forum groups can
+-- change both the Foxhole group and the Joiners groups, each an entry here, so
+-- the entries get new IDs in the old order.
 
-insert into bot.change_log (id, hub_id, forum_user_id, forum_username, at, action, diff)
-overriding system value
-select id, hub_id, forum_user_id, forum_username, at,
+insert into bot.change_log (hub_id, forum_user_id, forum_username, at, action, diff)
+select hub_id, forum_user_id, forum_username, at,
   case action
     when 'moderators' then 'moderator_roles'
     when 'warning_immune_roles' then 'immune_roles'
     when 'rank_roles' then 'rank_roles'
-    when 'forum_groups' then 'foxhole_group'
+    when 'ao_roles' then 'ao_roles'
+    when 'forum_groups' then forum_groups_field
     else action || '_hub'
   end,
   case action
@@ -76,12 +85,14 @@ select id, hub_id, forum_user_id, forum_username, at,
         case key when 'discharged_role' then 'discharged' else replace(key, 'rank_role_', '') end, value)
       from jsonb_each(diff)
     )
-    when 'forum_groups' then diff - 'joiners_groups'
+    when 'forum_groups' then jsonb_build_object(forum_groups_field, diff -> forum_groups_field)
     else diff
   end
 from public.change_log
-where action in ('create', 'register', 'update', 'remove', 'moderators', 'warning_immune_roles', 'rank_roles')
-  or (action = 'forum_groups' and diff ? 'foxhole_group');
+left join lateral jsonb_object_keys(diff) as forum_groups_field on action = 'forum_groups'
+where action in ('create', 'register', 'update', 'remove', 'moderators', 'warning_immune_roles', 'rank_roles',
+  'ao_roles', 'forum_groups')
+order by id, forum_groups_field;
 
 -- Foxhole. The Go column approved holds the External approval.
 
@@ -189,8 +200,6 @@ select setval(pg_get_serial_sequence('bot.warnings', 'id'), last_value, is_calle
 from public.warnings_id_seq;
 select setval(pg_get_serial_sequence('bot.hubs', 'id'), last_value, is_called)
 from public.hubs_id_seq;
-select setval(pg_get_serial_sequence('bot.change_log', 'id'), last_value, is_called)
-from public.change_log_id_seq;
 select setval(pg_get_serial_sequence('bot.foxhole_log', 'id'), last_value, is_called),
   setval(pg_get_serial_sequence('bot.foxhole_reports', 'id'), last_value, is_called)
 from public.foxhole_change_log_id_seq;

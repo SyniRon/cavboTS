@@ -63,5 +63,6 @@ export const theme = createTheme({
 		Button: { defaultProps: { variant: "default" } },
 		MultiSelect: { classNames: fieldClasses },
 		Select: { classNames: fieldClasses },
+		TagsInput: { classNames: fieldClasses },
 	},
 });

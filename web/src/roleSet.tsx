@@ -86,7 +86,6 @@ export function RolePicker({
 	);
 }
 
-// "overtaken" is a stale save from a page with no change of its own.
 const refusalText = (
 	refusal: Refusal | "overtaken",
 	set: string,
@@ -111,8 +110,69 @@ type Stored = {
 	}[];
 };
 
-// A form for one set of roles, with its change log beside it. refresh loads
-// the page again and returns the set's version.
+// A form's change to a stored set of IDs, saved over the version it started
+// from, so a save over someone else's answers stale. refresh loads the page
+// again and returns the set's version. "overtaken" is a stale save from a page
+// with no change of its own.
+export function useSetForm<R extends string>({
+	stored,
+	save: saveIds,
+	refresh,
+	savedText,
+}: {
+	stored: { version: number; ids: string[] };
+	save: (
+		version: number,
+		ids: string[],
+	) => Promise<{ saved: number } | { refused: R | "stale" }>;
+	refresh: () => Promise<number>;
+	savedText: (ids: string[]) => string;
+}) {
+	const [draft, setDraft] = useState<{ version: number; ids: string[] }>();
+	const [refusal, setRefusal] = useState<R | "stale" | "overtaken">();
+	const value = draft?.ids ?? stored.ids;
+	const version = draft?.version ?? stored.version;
+
+	const save = useMutation({
+		mutationFn: () => saveIds(version, value),
+		throwOnError: true,
+		onSuccess: async (result) => {
+			if ("refused" in result) {
+				// Nothing was saved, so a failed refresh shows its error page.
+				const fresh = await refresh();
+				if (result.refused !== "stale") return setRefusal(result.refused);
+				// A stale draft takes the version now stored, so saving it again
+				// goes through. With no draft the form shows the new set.
+				if (!draft) return setRefusal("overtaken");
+				setRefusal("stale");
+				setDraft({ version: fresh, ids: value });
+				return;
+			}
+			setRefusal(undefined);
+			notifications.show({
+				color: "green",
+				title: "Saved.",
+				message: savedText(value),
+			});
+			// The form holds the saved set at the saved version until the page
+			// has them. A refresh that fails leaves only the change log behind.
+			setDraft({ version: result.saved, ids: value });
+			await refresh().then(
+				() => setDraft(undefined),
+				() => {},
+			);
+		},
+	});
+	return {
+		value,
+		edit: (ids: string[]) => setDraft({ version, ids }),
+		refusal,
+		save: () => save.mutate(),
+		saving: save.isPending,
+	};
+}
+
+// A form for one set of roles, with its change log beside it.
 export function RoleSetForm({
 	title,
 	label,
@@ -121,7 +181,7 @@ export function RoleSetForm({
 	one,
 	stored,
 	roles,
-	save: mutationFn,
+	save,
 	refresh,
 }: {
 	title: string;
@@ -138,46 +198,13 @@ export function RoleSetForm({
 	}) => Promise<{ saved: number } | { refused: Refusal }>;
 	refresh: () => Promise<number>;
 }) {
-	// The admin's change, with the version it started from, so a save over
-	// someone else's answers stale.
-	const [draft, setDraft] = useState<{ version: number; roleIds: string[] }>();
-	const [refusal, setRefusal] = useState<Refusal | "overtaken">();
-	const value = draft?.roleIds ?? stored.roleIds;
-	const version = draft?.version ?? stored.version;
 	const nameOf = roleNamer(roles);
-
-	const save = useMutation({
-		mutationFn,
-		throwOnError: true,
-		onSuccess: async (result, { roleIds }) => {
-			if ("refused" in result) {
-				// Nothing was saved, so a failed refresh shows its error page.
-				const fresh = await refresh();
-				if (result.refused !== "stale") return setRefusal(result.refused);
-				// A stale draft takes the version now stored, so saving it again
-				// goes through. With no draft the picker shows the new roles.
-				if (!draft) return setRefusal("overtaken");
-				setRefusal("stale");
-				setDraft({ version: fresh, roleIds });
-				return;
-			}
-			setRefusal(undefined);
-			notifications.show({
-				color: "green",
-				title: "Saved.",
-				message: roleIds.length
-					? `${label} now: ${roleIds.map(nameOf).join(", ")}`
-					: `${label} now: none`,
-			});
-			// The picker holds the saved roles at the saved version until the
-			// page has them. A refresh that fails leaves only the change log
-			// behind.
-			setDraft({ version: result.saved, roleIds });
-			await refresh().then(
-				() => setDraft(undefined),
-				() => {},
-			);
-		},
+	const form = useSetForm({
+		stored: { version: stored.version, ids: stored.roleIds },
+		save: (version, roleIds) => save({ version, roleIds }),
+		refresh,
+		savedText: (ids) =>
+			`${label} now: ${ids.length ? ids.map(nameOf).join(", ") : "none"}`,
 	});
 
 	return (
@@ -185,20 +212,20 @@ export function RoleSetForm({
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
-					save.mutate({ version, roleIds: value });
+					form.save();
 				}}
 			>
 				<Block
 					title={title}
 					footer={
-						<Button type="submit" variant="filled" disabled={save.isPending}>
+						<Button type="submit" variant="filled" disabled={form.saving}>
 							Save
 						</Button>
 					}
 				>
-					{refusal && (
+					{form.refusal && (
 						<div className="block-row">
-							<Note tone="red">{refusalText(refusal, set, one)}</Note>
+							<Note tone="red">{refusalText(form.refusal, set, one)}</Note>
 						</div>
 					)}
 					<div className="block-row">
@@ -207,9 +234,9 @@ export function RoleSetForm({
 							set={set}
 							label={label}
 							description={description}
-							value={value}
-							onChange={(roleIds) => setDraft({ version, roleIds })}
-							readOnly={save.isPending}
+							value={form.value}
+							onChange={form.edit}
+							readOnly={form.saving}
 						/>
 					</div>
 				</Block>

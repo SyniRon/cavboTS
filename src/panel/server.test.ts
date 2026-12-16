@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import type { Database } from "../db/index.ts";
-import { changeLog } from "../db/schema.ts";
+import { aoRoles, changeLog } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
 import type { Member } from "../foxhole/core.ts";
@@ -28,7 +28,7 @@ import { createHubs, type HubChannel } from "../tempVoice/hubs.ts";
 import type { ForumUser } from "./auth.ts";
 import type { FoxholeDeps } from "./foxhole.ts";
 import type { Role } from "./roles.ts";
-import { panelHandler } from "./server.ts";
+import { type PanelDeps, panelHandler } from "./server.ts";
 
 const config: PanelConfig = {
 	host: undefined,
@@ -222,6 +222,9 @@ async function scene(
 	const foxhole = fakeFoxhole();
 	// Each ladder the spawned channels were given.
 	const applied: LadderRoles[] = [];
+	const joiners: { list: ReturnType<PanelDeps["joiners"]> } = {
+		list: { status: "complete", connected: true, members: [] },
+	};
 	const server = createServer(
 		panelHandler({
 			config,
@@ -229,6 +232,7 @@ async function scene(
 			roles: () => roles,
 			members: () => [["10"], ["10", "11"], ["11"]],
 			sections: () => [],
+			joiners: () => joiners.list,
 			foxhole: {
 				runtime: {
 					...createFoxholeRuntime(db, foxhole.discord),
@@ -309,7 +313,7 @@ async function scene(
 		};
 		return { go, save, signIn };
 	};
-	return { db, forum, clock, browser, origin, applied, fx: foxhole.f };
+	return { db, forum, clock, browser, origin, applied, joiners, fx: foxhole.f };
 }
 
 describe("the panel", () => {
@@ -341,6 +345,7 @@ describe("the panel", () => {
 			username: admin.username,
 			admin: true,
 			foxholeManager: false,
+			joinersViewer: false,
 		});
 		const ids = (await b.go("/api/settings"))
 			.json()
@@ -374,10 +379,12 @@ describe("the panel", () => {
 			username: member.username,
 			admin: false,
 			foxholeManager: false,
+			joinersViewer: false,
 		});
 		assert.equal((await b.go("/api/settings")).status, 403);
 		assert.equal((await b.go("/api/metrics")).status, 403);
 		assert.equal((await b.go("/api/hubs")).status, 403);
+		assert.equal((await b.go("/api/joiners")).status, 403);
 		assert.equal((await b.save(0, ["10"])).status, 403);
 		const rankSave = await b.go("/api/rank-roles", {
 			method: "PUT",
@@ -389,6 +396,16 @@ describe("the panel", () => {
 			json: { version: 0, groupId: 5 },
 		});
 		assert.equal(groupSave.status, 403);
+		const aoSave = await b.go("/api/ao-roles", {
+			method: "PUT",
+			json: { version: 0, roleIds: ["10"] },
+		});
+		assert.equal(aoSave.status, 403);
+		const joinersSave = await b.go("/api/joiners-groups", {
+			method: "PUT",
+			json: { version: 0, groupIds: [5] },
+		});
+		assert.equal(joinersSave.status, 403);
 		const register = await b.go("/api/hubs/register", {
 			json: { channelId: "vc", baseString: "Arma" },
 		});
@@ -433,6 +450,87 @@ describe("the panel", () => {
 			]),
 			[[323, 5]],
 		);
+	});
+
+	it("opens the Joiners page to a Joiners group's members from the request after a save names it", async (t) => {
+		const { browser } = await scene(t);
+		const a = browser();
+		const m = browser();
+		await a.signIn(admin);
+		await m.signIn(member);
+		const save = (version: number, groupIds: number[]) =>
+			a.go("/api/joiners-groups", {
+				method: "PUT",
+				json: { version, groupIds },
+			});
+		assert.equal((await a.go("/api/joiners")).status, 200);
+
+		assert.deepEqual((await save(0, [12, 5, 5])).json(), { saved: 1 });
+		assert.equal((await m.go("/api/session")).json().joinersViewer, true);
+		assert.equal((await m.go("/api/joiners")).status, 200);
+		assert.equal((await m.go("/api/foxhole")).status, 403);
+
+		assert.deepEqual((await save(0, [7])).json(), { refused: "stale" });
+		assert.deepEqual((await save(1, [12, 5])).json(), { refused: "unchanged" });
+		assert.equal((await save(1, [0])).status, 400);
+		assert.deepEqual((await save(1, [12])).json(), { saved: 2 });
+		assert.equal((await m.go("/api/joiners")).status, 403);
+		const { joinersGroups } = (await a.go("/api/settings")).json();
+		assert.deepEqual(joinersGroups.groupIds, [12]);
+		assert.deepEqual(
+			joinersGroups.changes.map((c: { added: string[]; removed: string[] }) => [
+				c.added,
+				c.removed,
+			]),
+			[
+				[[], ["5"]],
+				[["5", "12"], []],
+			],
+		);
+	});
+
+	it("lists the joiners by the AO roles the server still has, highest first", async (t) => {
+		const { browser, db, joiners } = await scene(t);
+		await db
+			.insert(aoRoles)
+			.values({ roleIds: ["11", "deleted", "10"], version: 1 });
+		joiners.list = {
+			status: "complete",
+			connected: false,
+			members: [
+				{
+					id: "1",
+					displayName: "Ng.T",
+					username: "tng",
+					joinedAt: Date.now(),
+					roleIds: ["11"],
+				},
+			],
+		};
+		const b = browser();
+		await b.signIn(admin);
+		const page = (await b.go("/api/joiners")).json();
+		assert.equal(page.connected, false);
+		assert.deepEqual(
+			page.aos.map((r: { name: string; members: { id: string }[] }) => [
+				r.name,
+				r.members.map((m) => m.id),
+			]),
+			[
+				["Command Staff", []],
+				["Moderator", ["1"]],
+			],
+		);
+
+		joiners.list = {
+			status: "arriving",
+			connected: true,
+			partsReceived: 1,
+			partsExpected: 3,
+		};
+		const partial = await b.go("/api/joiners");
+		assert.equal(partial.status, 503);
+		assert.equal(partial.json().memberList.partsReceived, 1);
 	});
 
 	it("refuses a save another site sent", async (t) => {

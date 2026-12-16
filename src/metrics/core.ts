@@ -65,6 +65,8 @@ export type Presence = {
 export const weekMs = 7 * dayMs;
 // How far before the start of collection the backfill reads messages.
 export const backfillSpan = 12 * weekMs;
+// How long the rows are kept. The weekly totals stay forever.
+export const retentionMs = 180 * dayMs;
 
 // Monday 00:00 UTC of the week. Day 0, 1970-01-01, was a Thursday.
 export function weekStart(at: Date | number) {

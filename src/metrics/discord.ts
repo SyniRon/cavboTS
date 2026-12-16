@@ -13,6 +13,7 @@ import {
 import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
+import { memberList } from "../memberList.ts";
 import { createMetrics, type HistoryThread, historyPage } from "./collector.ts";
 import { sections } from "./core.ts";
 
@@ -30,6 +31,25 @@ export const readSections = () => {
 	const guild = readGuild();
 	return guild && sections(guild);
 };
+
+// The member list as the Joiners page reads it, bots left out, or its status
+// while it is partial.
+export function readJoinerMembers() {
+	const list = memberList.read();
+	if (list.status !== "complete") return list;
+	return {
+		...list,
+		members: list.members
+			.filter((m) => !m.user.bot)
+			.map((m) => ({
+				id: m.id,
+				displayName: m.displayName,
+				username: m.user.username,
+				joinedAt: m.joinedTimestamp,
+				roleIds: [...m.roles.cache.keys()],
+			})),
+	};
+}
 
 // The REST reads skip discord.js's managers, which would cache every message
 // and thread of the history.

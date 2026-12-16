@@ -6,7 +6,7 @@ import * as schema from "./db/schema.ts";
 // one row. Its change log entries carry its action, which also keys the diff.
 type RoleSet = {
 	table: typeof schema.immuneRoles;
-	action: "immune_roles" | "moderator_roles";
+	action: "immune_roles" | "moderator_roles" | "ao_roles";
 };
 
 // The roles whose holders /warn refuses (GLOSSARY.md, Immune role).
@@ -20,6 +20,12 @@ export const immuneRoles: RoleSet = {
 export const moderatorRoles: RoleSet = {
 	table: schema.moderatorRoles,
 	action: "moderator_roles",
+};
+
+// The roles the Joiners page counts new members by (GLOSSARY.md, AO role).
+export const aoRoles: RoleSet = {
+	table: schema.aoRoles,
+	action: "ao_roles",
 };
 
 type Reader = Pick<Database, "select">;

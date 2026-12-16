@@ -1,4 +1,5 @@
 import type { Database } from "../db/index.ts";
+import type { Change } from "../db/schema.ts";
 import { type immuneRoles, readRoleSet, roleSetChanges } from "../roleSet.ts";
 
 // The guild's roles as the panel's pickers and change logs show them.
@@ -52,6 +53,16 @@ export function roleNames(roles: Role[]) {
 
 const ids = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
 
+// What a save of a set of IDs added and removed.
+export function addedAndRemoved(change: Change | undefined) {
+	const before = ids(change?.before);
+	const after = ids(change?.after);
+	return {
+		added: after.filter((id) => !before.includes(id)),
+		removed: before.filter((id) => !after.includes(id)),
+	};
+}
+
 // A role set with its newest saves.
 export async function roleSetView(
 	db: Database,
@@ -65,15 +76,14 @@ export async function roleSetView(
 	return {
 		...stored,
 		changes: changes.map((c) => {
-			const before = ids(c.diff[set.action]?.before);
-			const after = ids(c.diff[set.action]?.after);
+			// By ID, since two roles can share a name.
+			const { added, removed } = addedAndRemoved(c.diff[set.action]);
 			return {
 				id: c.id,
 				by: c.forumUsername,
 				at: c.at.toISOString(),
-				// By ID, since two roles can share a name.
-				added: after.filter((id) => !before.includes(id)).map(nameOf),
-				removed: before.filter((id) => !after.includes(id)).map(nameOf),
+				added: added.map(nameOf),
+				removed: removed.map(nameOf),
 			};
 		}),
 	};

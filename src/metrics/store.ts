@@ -247,6 +247,24 @@ const firstReplies = (from: string, to: string) => sql`(
 	from firsts left join replies using (user_id)
 ) as r`;
 
+const readActiveDays = (db: Database, now: number) =>
+	db
+		.select({
+			userId: sql<string>`a.user_id`,
+			days: sql<number[]>`a.days`,
+		})
+		.from(activeDays(new Date(now).toISOString()));
+
+// The rows the Joiners page's figures are built from.
+export async function readJoinerRows(db: Database, now: number) {
+	const [states, active, events] = await Promise.all([
+		db.select().from(metricState),
+		readActiveDays(db, now),
+		db.select().from(metricMemberEvents),
+	]);
+	return { state: states[0], active, events };
+}
+
 // Everything the Metrics page's report is built from. The raw rows reach back
 // as far as the prune keeps them.
 export async function readReportRows(
@@ -266,12 +284,7 @@ export async function readReportRows(
 					lt(metricWeeks.week, iso(trend.to).slice(0, 10)),
 				),
 			),
-		db
-			.select({
-				userId: sql<string>`a.user_id`,
-				days: sql<number[]>`a.days`,
-			})
-			.from(activeDays(iso(now))),
+		readActiveDays(db, now),
 		db.select().from(metricMemberEvents),
 		db
 			.select({

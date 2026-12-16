@@ -5,29 +5,12 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import {
-	type FoxholePage,
-	type FoxholeWait,
-	foxholeQuery,
-	stopAction,
-} from "./api.ts";
+import { type FoxholePage, foxholeQuery, stopAction } from "./api.ts";
 import { Block, Note, PageTitle, zulu } from "./console.tsx";
 import { type Tab, useActions, WarActions } from "./foxholeActions.tsx";
 import { Holders, NoRole, nameList, Who } from "./foxholeHolders.tsx";
 import { rolesLabel } from "./foxholeModel.ts";
-
-const listText = (list: FoxholeWait["memberList"]) => {
-	switch (list.status) {
-		case "arriving":
-			return `Waiting for the member list from Discord${list.partsExpected ? ` (${list.partsReceived} of ${list.partsExpected})` : ""}.`;
-		case "refused":
-			return "Discord stopped the member list fetch. Cavbot2 asks again shortly.";
-		case "late":
-			return "Discord took too long to send the member list. Cavbot2 asks again shortly.";
-		case "no_guild":
-			return "Discord hasn't sent the server yet.";
-	}
-};
+import { MemberListWait } from "./status.tsx";
 
 // The Foxhole page (GLOSSARY.md). It waits out a partial member list, asking
 // again every 5 s.
@@ -37,11 +20,7 @@ export function Foxhole() {
 		return (
 			<>
 				<PageTitle title="Foxhole" />
-				<div className="narrow" role="status">
-					<Note tone="gray">
-						{listText(data.memberList)} The page loads once it has arrived.
-					</Note>
-				</div>
+				<MemberListWait list={data.memberList} />
 			</>
 		);
 	return <Page page={data} />;

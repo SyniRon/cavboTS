@@ -18,17 +18,24 @@ import {
 	readFoxholeGroup,
 	saveFoxholeGroup,
 } from "../foxhole/store.ts";
+import {
+	joinersGroupChanges,
+	readJoinersGroups,
+	saveJoinersGroups,
+} from "../joinersGroups.ts";
 import { log } from "../log.ts";
 import type { Section } from "../metrics/core.ts";
+import type { readJoinerMembers } from "../metrics/discord.ts";
+import { buildJoiners, joinerWeek } from "../metrics/joiners.ts";
 import { buildReport } from "../metrics/report.ts";
-import { readReportRows } from "../metrics/store.ts";
+import { readJoinerRows, readReportRows } from "../metrics/store.ts";
 import {
 	rankRoleChanges,
 	ranks,
 	readRankLadder,
 	saveRankRoles,
 } from "../rankLadder.ts";
-import { immuneRoles, saveRoleSet } from "../roleSet.ts";
+import { aoRoles, immuneRoles, readRoleSet, saveRoleSet } from "../roleSet.ts";
 import type { Hubs } from "../tempVoice/hubs.ts";
 import type { TempVoice } from "../tempVoice/runtime.ts";
 import {
@@ -44,9 +51,11 @@ import {
 	sessionCookie,
 	signinCookie,
 } from "./auth.ts";
+import { json } from "./body.ts";
 import { type FoxholeDeps, foxholeApi } from "./foxhole.ts";
 import { hubsApi } from "./hubs.ts";
 import {
+	addedAndRemoved,
 	eligibleOf,
 	pickerRoles,
 	type Role,
@@ -67,6 +76,7 @@ export type PanelDeps = {
 	members: () => string[][] | undefined;
 	// The Metrics page's sections, or undefined while the guild is unavailable.
 	sections: () => Section[] | undefined;
+	joiners: typeof readJoinerMembers;
 	foxhole: FoxholeDeps;
 	hubs: Hubs;
 	// The spawned channels, whose owners follow the rank roles.
@@ -110,6 +120,10 @@ const FoxholeGroupBody = type({
 	version: "number.integer >= 0",
 	groupId: "0 < number.integer <= 2147483647",
 });
+const JoinersGroupsBody = type({
+	version: "number.integer >= 0",
+	groupIds: "(0 < number.integer <= 2147483647)[]",
+});
 
 const ladderPlace = (field: string) => {
 	const i = ranks.findIndex((r) => r === field);
@@ -127,13 +141,18 @@ type Sessions = ReturnType<typeof createSessions>;
 type Forum = ReturnType<typeof forumClient>;
 
 // What the user's forum groups open: every page for a panel admin, the
-// Foxhole page for a Foxhole manager. The Foxhole group is read each time,
-// so a save applies from the next request.
+// Foxhole page for a Foxhole manager, and the Joiners page for a member of a
+// Joiners group. The groups are read each time, so a save applies from the next
+// request.
 async function accessOf(deps: PanelDeps, user: ForumUser) {
-	const { groupId } = await readFoxholeGroup(deps.db);
+	const [{ groupId }, joiners] = await Promise.all([
+		readFoxholeGroup(deps.db),
+		readJoinersGroups(deps.db),
+	]);
 	return {
 		admin: inGroups(user, deps.config.adminGroupIds),
 		foxholeManager: inGroups(user, [groupId]),
+		joinersViewer: inGroups(user, joiners.groupIds),
 	};
 }
 
@@ -197,18 +216,30 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 	const adminOnly = only((s) => s.admin);
 	// A panel admin can do everything a Foxhole manager can.
 	const foxholeOrAdmin = only((s) => s.admin || s.foxholeManager);
+	const joinersOrAdmin = only((s) => s.admin || s.joinersViewer);
 
 	// The Settings page as the client shows it.
 	async function settingsView(roles: Role[]) {
 		const nameOf = roleNames(roles);
-		const [immune, rank, rankChanges, foxhole, foxholeChanges] =
-			await Promise.all([
-				roleSetView(db, immuneRoles, nameOf),
-				readRankLadder(db),
-				rankRoleChanges(db),
-				readFoxholeGroup(db),
-				foxholeGroupChanges(db),
-			]);
+		const [
+			immune,
+			rank,
+			rankChanges,
+			ao,
+			foxhole,
+			foxholeChanges,
+			joiners,
+			joinersChanges,
+		] = await Promise.all([
+			roleSetView(db, immuneRoles, nameOf),
+			readRankLadder(db),
+			rankRoleChanges(db),
+			roleSetView(db, aoRoles, nameOf),
+			readFoxholeGroup(db),
+			foxholeGroupChanges(db),
+			readJoinersGroups(db),
+			joinersGroupChanges(db),
+		]);
 		const { roles: ladder } = rank.ladder;
 		const roleName = (id: unknown) =>
 			typeof id === "string" ? nameOf(id) : null;
@@ -223,6 +254,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			changes: immune.changes,
 			...pickerRoles(roles, [
 				...immune.roleIds,
+				...ao.roleIds,
 				...Object.values(ladder.ranks),
 				...(ladder.discharged ? [ladder.discharged] : []),
 			]),
@@ -248,6 +280,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 						.sort((a, b) => ladderPlace(a.field) - ladderPlace(b.field)),
 				})),
 			},
+			aoRoles: ao,
 			foxholeGroup: {
 				...foxhole,
 				changes: foxholeChanges.map((c) => ({
@@ -256,6 +289,15 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					at: c.at.toISOString(),
 					before: groupOf(c.diff.foxhole_group?.before),
 					after: groupOf(c.diff.foxhole_group?.after),
+				})),
+			},
+			joinersGroups: {
+				...joiners,
+				changes: joinersChanges.map((c) => ({
+					id: c.id,
+					by: c.forumUsername,
+					at: c.at.toISOString(),
+					...addedAndRemoved(c.diff.joiners_groups),
 				})),
 			},
 		};
@@ -279,6 +321,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					username: c.var.session.user.username,
 					admin: c.var.session.admin,
 					foxholeManager: c.var.session.foxholeManager,
+					joinersViewer: c.var.session.joinersViewer,
 				}),
 			)
 			.get("/settings", withSession, adminOnly, async (c) => {
@@ -393,6 +436,97 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				const rows = await readReportRows(db, now);
 				return c.json(buildReport({ now, sections, ...rows }), 200);
 			})
+			.put("/ao-roles", withSession, adminOnly, json(SaveBody), async (c) => {
+				const roles = deps.roles();
+				if (!roles) return c.json({}, 503);
+				const posted = c.req.valid("json");
+				const by = editor(c.var.session);
+				const result = await saveRoleSet(
+					db,
+					aoRoles,
+					posted,
+					eligibleOf(roles),
+					by,
+				);
+				if ("refused" in result) {
+					refused("ao-roles", result.refused, c.var.session);
+					return c.json(
+						{ refused: result.refused },
+						result.refused === "stale" ? 409 : 422,
+					);
+				}
+				log.info("panel_ao_roles_saved", {
+					role_ids: posted.roleIds.join(","),
+					username: by.forumUsername,
+					forum_user_id: by.forumUserId,
+				});
+				return c.json({ saved: result.saved }, 200);
+			})
+			.put(
+				"/joiners-groups",
+				withSession,
+				adminOnly,
+				json(JoinersGroupsBody),
+				async (c) => {
+					const posted = c.req.valid("json");
+					const by = editor(c.var.session);
+					const result = await saveJoinersGroups(db, posted, by);
+					if ("refused" in result) {
+						refused("joiners-groups", result.refused, c.var.session);
+						return c.json(
+							{ refused: result.refused },
+							result.refused === "stale" ? 409 : 422,
+						);
+					}
+					log.info("panel_joiners_groups_saved", {
+						group_ids: posted.groupIds.join(","),
+						username: by.forumUsername,
+						forum_user_id: by.forumUserId,
+					});
+					return c.json({ saved: result.saved }, 200);
+				},
+			)
+			// Every figure needs the member list, so a partial one answers 503 with
+			// its progress, and the client asks again.
+			.get(
+				"/joiners",
+				withSession,
+				joinersOrAdmin,
+				validator("query", ({ week }) => ({
+					week: typeof week === "string" ? week : undefined,
+				})),
+				async (c) => {
+					const list = deps.joiners();
+					if (list.status !== "complete")
+						return c.json({ memberList: list }, 503);
+					const roles = deps.roles();
+					if (!roles)
+						return c.json(
+							{
+								memberList: { status: "no_guild" as const, connected: false },
+							},
+							503,
+						);
+					const now = Date.now();
+					const [rows, stored, { ladder }] = await Promise.all([
+						readJoinerRows(db, now),
+						readRoleSet(db, aoRoles),
+						readRankLadder(db),
+					]);
+					const report = buildJoiners({
+						now,
+						week: joinerWeek(c.req.valid("query").week, now),
+						...rows,
+						members: list.members,
+						// A stored role the server no longer has gets no row.
+						aoRoles: pickerRoles(roles, []).choices.filter((r) =>
+							stored.roleIds.includes(r.id),
+						),
+						rankRoles: Object.values(ladder.roles.ranks),
+					});
+					return c.json({ connected: list.connected, ...report }, 200);
+				},
+			)
 			.route(
 				"/foxhole",
 				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),
@@ -494,6 +628,7 @@ export function panelApp(deps: PanelDeps) {
 			forum_user_id: check.user.user_id,
 			panel_admin: access.admin,
 			foxhole_manager: access.foxholeManager,
+			joiners_viewer: access.joinersViewer,
 		});
 		setCookie(c, sessionCookie, sessionId, cookieOptions);
 		return c.redirect(pending.next, 303);

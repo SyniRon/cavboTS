@@ -1,7 +1,6 @@
 import { ChannelType, DiscordAPIError, RESTJSONErrorCodes } from "discord.js";
 import type { Database } from "../db/index.ts";
 import { log } from "../log.ts";
-import { dayMs } from "../time.ts";
 import {
 	backfillSpan,
 	categoryOf,
@@ -11,6 +10,7 @@ import {
 	messageRow,
 	type Presence,
 	presences,
+	retentionMs,
 	sections,
 	weekMs,
 	weekStart,
@@ -29,7 +29,6 @@ import {
 // of the message history become IDs and times in the database, and each hour
 // the complete weeks become totals.
 
-const retention = 180 * dayMs;
 const jobEvery = 60 * 60_000;
 // The most messages or threads Discord gives in one page.
 export const historyPage = 100;
@@ -192,7 +191,7 @@ export function createMetrics(db: Database, discord: MetricsDiscord) {
 	// all of its rows. A pruned week keeps its totals.
 	async function rollUp() {
 		const now = Date.now();
-		const cutoff = now - retention;
+		const cutoff = now - retentionMs;
 		await pruneMetrics(db, new Date(cutoff));
 		const guild = discord.guild();
 		if (!guild) return;
