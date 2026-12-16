@@ -797,6 +797,56 @@ describe("the Foxhole API", () => {
 		assert.equal(fx.calls.length, 1);
 	});
 
+	it("offers a stopped purge's missed roles to a Retry after a newer action", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const release = fx.hold();
+		const purge = await post(b, "actions", {
+			kind: "purge",
+			scope: "both",
+			pairs: [
+				{ id: "2", role: "external" },
+				{ id: "1", role: "internal" },
+				{ id: "2", role: "internal" },
+			],
+		});
+		const reportId = purge.json().started;
+		await post(b, "stop", { reportId });
+		release();
+		await settled(b);
+		const add = await post(b, "actions", {
+			kind: "add",
+			role: "external",
+			memberIds: ["3"],
+		});
+		assert.equal(add.status, 200);
+
+		const { latestReport, log } = await settled(b);
+		assert.equal(latestReport.id, add.json().started);
+		const entry = log.find((e: { id: number }) => e.id === reportId);
+		assert.deepEqual(
+			entry.members.map((m: { id: string; role: string; result: string }) => [
+				m.id,
+				m.role,
+				m.result,
+			]),
+			[
+				["2", "external", "changed"],
+				["1", "internal", "pending"],
+				["2", "internal", "pending"],
+			],
+		);
+		assert.deepEqual(entry.retry, {
+			kind: "purge",
+			scope: "both",
+			pairs: [
+				{ id: "1", role: "internal" },
+				{ id: "2", role: "internal" },
+			],
+		});
+	});
+
 	it("shows an action that ends while the page loads as ended, not cut off", async (t) => {
 		let reportId = 0;
 		// The action ends after the page has read the reports: its end write

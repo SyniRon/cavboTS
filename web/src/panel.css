@@ -789,6 +789,61 @@ a:hover {
 	width: 1%;
 	white-space: nowrap;
 }
+.flatlog .fx-mark {
+	padding-right: 0;
+}
+/* A report's row opens it. The button covers the whole row. */
+.fx-opens {
+	position: relative;
+}
+.fx-opens:hover {
+	background: var(--surface-2);
+}
+.fx-open {
+	display: block;
+	width: 10px;
+	padding: 0;
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+.fx-open::before {
+	content: "";
+	display: block;
+	width: 8px;
+	height: 8px;
+	border: solid var(--text-mute);
+	border-width: 0 2px 2px 0;
+	rotate: -45deg;
+}
+.fx-open[aria-expanded="true"]::before {
+	border-color: var(--gold);
+	rotate: 45deg;
+	translate: 0 -2px;
+}
+.fx-open::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+.fx-open:focus-visible {
+	outline: none;
+}
+.fx-open:focus-visible::after {
+	outline: 2px solid var(--gold);
+	outline-offset: -2px;
+}
+.flatlog .fx-opened {
+	padding: 0 0 0 36px;
+}
+.fx-opened > div {
+	background: var(--surface-2);
+	border-top: 1px solid var(--line);
+	border-left: 3px solid var(--gold);
+}
+.fx-opened .block-row {
+	padding: 8px 14px;
+}
 
 /* The Hubs page: the list beside the pane, one at a time on a phone. */
 .hubs {

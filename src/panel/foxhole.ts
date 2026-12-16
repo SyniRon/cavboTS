@@ -134,18 +134,14 @@ function retryOf(report: Report): PreviewBody | null {
 	}
 }
 
-const reportSummary = (report: Report, live: number | undefined) => ({
-	id: report.id,
-	name: actionName(report.kind, report.roles, report.unit),
-	by: report.forumUsername,
-	outcome: outcomeOf(report, live),
-	counts: tally(report.members),
-});
-
-function latestView(report: Report, live: number | undefined) {
-	const summary = reportSummary(report, live);
+function reportView(report: Report, live: number | undefined) {
+	const outcome = outcomeOf(report, live);
 	return {
-		...summary,
+		id: report.id,
+		name: actionName(report.kind, report.roles, report.unit),
+		by: report.forumUsername,
+		outcome,
+		counts: tally(report.members),
 		kind: report.kind,
 		roles: report.roles,
 		unit: report.unit,
@@ -154,7 +150,7 @@ function latestView(report: Report, live: number | undefined) {
 		endedAt: report.endedAt?.toISOString() ?? null,
 		stoppedBy: report.stoppedBy,
 		members: report.members,
-		retry: summary.outcome === "running" ? null : retryOf(report),
+		retry: outcome === "running" ? null : retryOf(report),
 	};
 }
 
@@ -172,7 +168,7 @@ const logView = (entry: LogEntry, live: number | undefined) =>
 		: {
 				type: "report" as const,
 				at: entry.at.toISOString(),
-				...reportSummary(entry.report, live),
+				...reportView(entry.report, live),
 			};
 
 // What a re-add would do with each role's approvals, and the approvals a
@@ -276,7 +272,7 @@ export function foxholeApi(
 									left: estimate(running.toChange).text,
 								}
 							: null,
-						latestReport: latest ? latestView(latest, live) : null,
+						latestReport: latest ? reportView(latest, live) : null,
 						// The two reads can straddle an action's end, so the log shows
 						// the latest report as read for latestReport.
 						log: entries.map((e) =>

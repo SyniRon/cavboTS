@@ -4,10 +4,17 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { type FoxholePage, foxholeQuery, stopAction } from "./api.ts";
 import { Block, Note, PageTitle, zulu } from "./console.tsx";
-import { type Tab, useActions, WarActions } from "./foxholeActions.tsx";
+import {
+	type Actions,
+	ReportLists,
+	RetryReport,
+	type Tab,
+	useActions,
+	WarActions,
+} from "./foxholeActions.tsx";
 import { Holders, NoRole, nameList, Who } from "./foxholeHolders.tsx";
 import { type Filter, filters, rolesLabel } from "./foxholeModel.ts";
 import { MemberListWait } from "./status.tsx";
@@ -110,7 +117,7 @@ function Page({ page }: { page: FoxholePage }) {
 					<WarActions page={page} actions={actions} />
 				</Tabs.Panel>
 				<Tabs.Panel value="log">
-					<ChangeLog log={page.log} />
+					<ChangeLog log={page.log} actions={actions} />
 				</Tabs.Panel>
 			</Tabs>
 		</>
@@ -185,7 +192,7 @@ function logDetail(row: LogRow): ReactNode {
 			skipped && `skipped ${skipped}`,
 			failed && `failed ${failed}`,
 			notAttempted && `not attempted ${notAttempted}`,
-			row.outcome === "stopped" && "stopped",
+			row.outcome === "stopped" && `stopped by ${row.stoppedBy}`,
 			row.outcome === "running" && "running",
 			row.outcome === "restart" && "cut off before it ended",
 		].filter(Boolean);
@@ -215,24 +222,75 @@ function logDetail(row: LogRow): ReactNode {
 	));
 }
 
-function ChangeLog({ log }: { log: FoxholePage["log"] }) {
+function ChangeLog({
+	log,
+	actions,
+}: {
+	log: FoxholePage["log"];
+	actions: Actions;
+}) {
+	// The reports standing open, by ID.
+	const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+	const toggle = (id: number) => {
+		const next = new Set(open);
+		if (!next.delete(id)) next.add(id);
+		setOpen(next);
+	};
 	return (
 		<Block title="Change log">
 			{log.length ? (
 				<table className="flatlog fx-log">
 					<tbody>
-						{log.map((row) => (
-							<tr key={`${row.type}-${row.id}`}>
-								<td>
-									<time dateTime={row.at}>{zulu(new Date(row.at))}</time>
-								</td>
-								<td className="who">{row.by}</td>
-								<td className="nw">
-									{row.type === "report" ? row.name : saveLabels[row.action]}
-								</td>
-								<td>{logDetail(row)}</td>
-							</tr>
-						))}
+						{log.map((row) => {
+							const report =
+								row.type === "report" && row.members.length ? row : undefined;
+							const opened = report && open.has(report.id);
+							return (
+								<Fragment key={`${row.type}-${row.id}`}>
+									<tr className={report && "fx-opens"}>
+										<td className="fx-mark">
+											{report && (
+												<button
+													type="button"
+													className="fx-open"
+													aria-expanded={opened}
+													aria-label={`Members of ${report.name}`}
+													onClick={() => toggle(report.id)}
+												/>
+											)}
+										</td>
+										<td>
+											<time dateTime={row.at}>{zulu(new Date(row.at))}</time>
+										</td>
+										<td className="who">{row.by}</td>
+										<td>
+											{row.type === "report"
+												? row.name
+												: saveLabels[row.action]}
+										</td>
+										<td>{logDetail(row)}</td>
+									</tr>
+									{opened && (
+										<tr className="cont">
+											<td colSpan={5} className="fx-opened">
+												<div>
+													<ReportLists report={report} />
+													{report.retry && (
+														<div className="submit-row">
+															<RetryReport
+																report={report}
+																actions={actions}
+																back="log"
+															/>
+														</div>
+													)}
+												</div>
+											</td>
+										</tr>
+									)}
+								</Fragment>
+							);
+						})}
 					</tbody>
 				</table>
 			) : (
