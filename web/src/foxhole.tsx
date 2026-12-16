@@ -9,7 +9,7 @@ import { type FoxholePage, foxholeQuery, stopAction } from "./api.ts";
 import { Block, Note, PageTitle, zulu } from "./console.tsx";
 import { type Tab, useActions, WarActions } from "./foxholeActions.tsx";
 import { Holders, NoRole, nameList, Who } from "./foxholeHolders.tsx";
-import { rolesLabel } from "./foxholeModel.ts";
+import { type Filter, filters, rolesLabel } from "./foxholeModel.ts";
 import { MemberListWait } from "./status.tsx";
 
 // The Foxhole page (GLOSSARY.md). It waits out a partial member list, asking
@@ -30,6 +30,9 @@ const tabs = ["holders", "norole", "actions", "log"] as const;
 
 function Page({ page }: { page: FoxholePage }) {
 	const [tab, setTab] = useState<Tab>("holders");
+	// Holders and No role share the search.
+	const [search, setSearch] = useState("");
+	const [filter, setFilter] = useState<Filter>(filters[0]);
 	// The selection (GLOSSARY.md) lasts through searches, filters and tabs.
 	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
 	const actions = useActions(setTab, () => setSelection(new Set()));
@@ -70,6 +73,11 @@ function Page({ page }: { page: FoxholePage }) {
 				<Tabs.Panel value="holders">
 					<Holders
 						page={page}
+						search={search}
+						setSearch={setSearch}
+						filter={filter}
+						setFilter={setFilter}
+						toNoRole={() => setTab("norole")}
 						selection={selection}
 						setSelection={setSelection}
 						onRemove={(role, memberIds) =>
@@ -81,7 +89,16 @@ function Page({ page }: { page: FoxholePage }) {
 					/>
 				</Tabs.Panel>
 				<Tabs.Panel value="norole">
-					<NoRole page={page} />
+					<NoRole
+						page={page}
+						search={search}
+						setSearch={setSearch}
+						toHolders={() => {
+							// The link counts matches under every filter.
+							setFilter(filters[0]);
+							setTab("holders");
+						}}
+					/>
 				</Tabs.Panel>
 				<Tabs.Panel value="actions">
 					<WarActions page={page} actions={actions} />
