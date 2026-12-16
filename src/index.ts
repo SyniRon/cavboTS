@@ -21,6 +21,7 @@ import {
 	readSections,
 } from "./metrics/discord.ts";
 import { startPanel } from "./panel/server.ts";
+import { recorders } from "./recording/discord.ts";
 import { hubs, tempVoice } from "./tempVoice/discord.ts";
 import { hearResumedUpdates } from "./wingedAviators/discord.ts";
 
@@ -69,9 +70,12 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, async () => {
 		log.info("shutting_down", { signal });
 		panel?.close();
-		// Docker kills the bot after 10 s, so a database that hangs must not hold
-		// the stop until the flush to Sentry is lost.
-		await Promise.race([metrics.stop(), sleep(3000)]);
+		// Docker kills the bot after 10 s, so a database or a disk that hangs must
+		// not hold the stop until the flush to Sentry is lost.
+		await Promise.race([
+			Promise.all([metrics.stop(), recorders.logOut()]),
+			sleep(3000),
+		]);
 		await client.destroy();
 		await db.$client.end({ timeout: 3 });
 		await flush(2000);
@@ -101,4 +105,6 @@ if (env.panel)
 		voice: tempVoice,
 		version: env.version,
 	});
+// Beside the bot, which does not wait for them.
+void recorders.logIn();
 await client.login(env.discordToken);

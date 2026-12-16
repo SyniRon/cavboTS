@@ -17,8 +17,10 @@
 		"db:generate": "drizzle-kit generate"
 	},
 	"dependencies": {
+		"@discordjs/voice": "1.0.0-dev.1797379334-5f90d922d",
 		"@hono/node-server": "^2.1.11",
 		"@sentry/node": "^11.27.0",
+		"@snazzah/davey": "0.2.1",
 		"arktype": "3.0.6",
 		"discord.js": "^14.28.1",
 		"drizzle-orm": "1.0.0-rc.6",

@@ -655,15 +655,15 @@ _Avoid_: owner (a spawned channel's), host, requester, recorder.
 **Recorder**:
 A Discord account, separate from the bot's own, that joins a channel to
 record it and is in voice only while it records. Each records one channel at
-a time, so a recording starts only when a recorder is free. Temp VC never
-counts a recorder as an occupant. With none configured, nobody can record.
+a time, so a recording starts only when a recorder is free. Temp VC takes no
+notice of one: it spawns no channel, and is never an occupant, a guest or an
+owner. With none configured, nobody can record.
 _Avoid_: recording bot, Craig, the bot (for this account).
 
 **Offline recorder**:
-A recorder logged out of Discord and logging back in by itself, after a
-recording cut short for any reason but a server deafen, after a leave of its
-channel that hung, or since its first login at startup failed. A start that finds no free recorder online waits for
-one.
+A recorder with no gateway session, so it is not free. One in a gateway
+outage comes back by itself. One whose login at startup failed, as on a bad
+token, stays offline until the bot restarts.
 _Avoid_: reconnecting recorder, restarting recorder.
 
 **Recording role**:
@@ -704,7 +704,7 @@ because its connection to the voice server dropped, the call moved to a
 voice server it had not reached yet, its encryption setup stalled, nothing
 came from the voice server, nothing it received could be decrypted, or
 someone server-deafened it. Every track is silent there, whether or not
-anyone spoke. One that reaches 10 seconds ends the recording as cut short.
+anyone spoke.
 _Avoid_: dropout, outage, stall (one cause of a gap).
 
 **Mix**:
@@ -719,10 +719,10 @@ speaker's display name and Discord ID, marking a lost track.
 _Avoid_: metadata, manifest, readme.
 
 **Cut-short recording**:
-A recording that ended because the bot shut down or crashed, or because the
-recorder could not hear the channel for 10 seconds, rather than by a stop,
-the time cap, or the last person leaving. What it captured up to then is
-kept.
+A recording that ended because the bot shut down or crashed, or by a fault:
+the recorder could not get its connection or its encryption back, heard
+nobody in the first minute, or could not write the capture. What it captured
+up to then is kept.
 _Avoid_: failed recording, aborted recording, broken recording.
 
 **Recordings page**:
@@ -858,8 +858,7 @@ _Avoid_: crash, boot failure, startup panic.
 **Gateway outage**:
 The span from a gateway session, the bot's own or a recorder's, losing its
 connection to Discord, other than by a close on purpose as at shutdown,
-until Discord next answers the session with READY or RESUMED. An offline
-recorder is in one until it logs back in. One that lasts a minute sends one
-Sentry event however long it goes on, and one that ends sooner sends
-nothing.
+until Discord next answers the session with READY or RESUMED. One that lasts
+a minute sends one Sentry event however long it goes on, and one that ends
+sooner sends nothing.
 _Avoid_: disconnect (the moment it starts), downtime.

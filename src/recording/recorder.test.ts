@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import { log } from "../log.ts";
+import { captureFiles } from "./capture.ts";
+import { readPages, silence } from "./ogg.ts";
+import {
+	type RecordingEvent,
+	startRecording,
+	type VoiceEvents,
+} from "./recorder.ts";
+
+const second = 1000;
+const minute = 60 * second;
+
+let dir: string;
+beforeEach(async () => {
+	for (const level of ["info", "warn", "error"] as const)
+		mock.method(log, level, () => {});
+	mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+	dir = await mkdtemp(join(tmpdir(), "recorder-"));
+});
+afterEach(async () => {
+	mock.timers.reset();
+	mock.restoreAll();
+	await rm(dir, { recursive: true });
+});
+
+const ann = { id: "1", name: "SGT.Example.A" };
+const here = { channelId: "vc", deaf: false };
+const speech = Buffer.from([0xfc, ...Array<number>(60).fill(7)]);
+
+// A recording of the channel "vc" on a connection that does as it is told.
+async function scene() {
+	const heard: string[] = [];
+	const did: string[] = [];
+	let voice: VoiceEvents | undefined;
+	const recording = await startRecording(
+		{ channelId: "vc", dir, recorder: 1 },
+		async () => ({
+			listen(events) {
+				voice = events;
+				events.self(here);
+			},
+			chime: () => did.push("chime"),
+			rejoin: () => did.push("rejoin"),
+			leave: () => did.push("leave"),
+		}),
+		(event: RecordingEvent) =>
+			heard.push(event.type === "ended" ? event.reason : event.type),
+	);
+	assert.ok(voice);
+	const { packet } = voice;
+	return {
+		...recording,
+		voice,
+		heard,
+		did,
+		say: (payload = speech) => packet(ann, { payload, timestamp: 0 }),
+		tick: (ms: number) => mock.timers.tick(ms),
+		// What it heard by the time everything is on disk, if it has ended.
+		async all() {
+			assert.ok(did.includes("leave"), "still recording");
+			await recording.stop();
+			return heard;
+		},
+	};
+}
+
+describe("a dropped connection", () => {
+	it("goes on when the library gets it back, and is told unless it only resumed", async () => {
+		const { voice, heard, did, say, tick, stop } = await scene();
+		say();
+		voice.dropped("socket_closed", true);
+		tick(second);
+		voice.ready();
+		assert.deepEqual(heard, []);
+
+		voice.dropped("socket_closed", true);
+		voice.dropped("closed_4006", false);
+		voice.dropped("new_server", false);
+		tick(29 * second);
+		voice.ready();
+		assert.deepEqual(heard, ["reconnecting", "reconnected"]);
+		tick(50 * second);
+		assert.deepEqual(did, ["chime"]);
+		await stop();
+	});
+
+	it("gets three more tries, and a try that works starts the count again", async () => {
+		const { voice, all, did, tick } = await scene();
+		const tries = () => did.filter((call) => call === "rejoin").length;
+		const nextTry = () => {
+			tick(30 * second);
+			tick(second / 2);
+		};
+		voice.dropped("closed_4006", false);
+		nextTry();
+		assert.equal(tries(), 1);
+		voice.dropped("new_server", false);
+		nextTry();
+		assert.equal(tries(), 2);
+		voice.ready();
+
+		voice.dropped("closed_4006", false);
+		for (let i = 0; i < 3; i++) nextTry();
+		assert.equal(tries(), 5);
+		tick(30 * second);
+		assert.deepEqual(await all(), [
+			"reconnecting",
+			"reconnected",
+			"reconnecting",
+			"connection_lost",
+		]);
+	});
+
+	for (const [call, reason] of [
+		["closed", "connection_lost"],
+		["serverNotFound", "server_not_found"],
+	] as const)
+		it(`ends at once as ${reason} when the library can't go on`, async () => {
+			const { voice, all } = await scene();
+			voice[call]();
+			assert.deepEqual(await all(), [reason]);
+		});
+});
+
+describe("the recorder's own voice state", () => {
+	it("tells each server deafen and undeafen, and goes on", async () => {
+		const { voice, heard, stop } = await scene();
+		voice.self({ ...here, deaf: true });
+		voice.self({ ...here, deaf: true });
+		voice.self(here);
+		assert.deepEqual(heard, ["deafened", "undeafened"]);
+		await stop();
+	});
+
+	for (const [channelId, reason] of [
+		["other", "moved"],
+		[null, "disconnected"],
+	] as const)
+		it(`ends the recording once a moderator has ${reason} it`, async () => {
+			const { voice, all } = await scene();
+			voice.self({ channelId, deaf: false });
+			assert.deepEqual(await all(), [reason]);
+		});
+});
+
+describe("silence", () => {
+	it("in the whole first minute ends the recording", async () => {
+		const { all, tick } = await scene();
+		tick(minute);
+		assert.deepEqual(await all(), ["no_audio"]);
+	});
+
+	it("of five minutes later is told once", async () => {
+		const { say, heard, tick, stop } = await scene();
+		say();
+		tick(5 * minute);
+		say();
+		tick(5 * minute);
+		assert.deepEqual(heard, []);
+		for (let i = 0; i < 2; i++) {
+			say();
+			tick(6 * minute);
+		}
+		assert.deepEqual(heard, ["nothing_heard"]);
+		await stop();
+	});
+
+	it("does not count while the connection is down", async () => {
+		const { voice, heard, tick, say, stop } = await scene();
+		tick(50 * second);
+		voice.dropped("closed_4006", false);
+		tick(20 * second);
+		voice.ready();
+		say();
+		tick(minute);
+		assert.deepEqual(heard, ["reconnecting", "reconnected"]);
+		await stop();
+	});
+});
+
+it("ends at the fifth encryption restart with no good audio in between", async () => {
+	const { voice, say, heard, all } = await scene();
+	const restart = (times: number) => {
+		for (let i = 0; i < times; i++) voice.repaired();
+	};
+	restart(4);
+	say();
+	restart(4);
+	say(silence);
+	assert.deepEqual(heard, []);
+	restart(1);
+	assert.deepEqual(await all(), ["encryption_failed"]);
+});
+
+it("keeps what it hears until it stops, but no packet that is not audio", async () => {
+	const { say, heard, stop } = await scene();
+	const encrypted = Buffer.from([...speech, 0xfa, 0xfa]);
+	const zeros = Buffer.alloc(40);
+	zeros[20] = 1;
+	for (const payload of [encrypted, speech, zeros, silence]) say(payload);
+	await stop();
+	say();
+	const kept: Buffer[] = [];
+	for await (const { packet } of readPages(captureFiles(dir).data))
+		if (packet.length) kept.push(Buffer.from(packet));
+	assert.deepEqual(kept, [speech, silence]);
+	assert.deepEqual(heard, []);
+});
+
+it("ends a recording it cannot write", async () => {
+	await mkdir(captureFiles(dir).data);
+	const heard = Promise.withResolvers<RecordingEvent>();
+	await startRecording(
+		{ channelId: "vc", dir, recorder: 1 },
+		async () => ({ listen() {}, chime() {}, rejoin() {}, leave() {} }),
+		heard.resolve,
+	);
+	assert.deepEqual(await heard.promise, {
+		type: "ended",
+		reason: "write_failed",
+	});
+});
+
+it("leaves the channel when its directory can't be made", async () => {
+	const file = join(dir, "file");
+	await writeFile(file, "");
+	let left = false;
+	await assert.rejects(
+		startRecording(
+			{ channelId: "vc", dir: join(file, "recording"), recorder: 1 },
+			async () => ({
+				listen() {},
+				chime() {},
+				rejoin() {},
+				leave() {
+					left = true;
+				},
+			}),
+			() => {},
+		),
+	);
+	assert.ok(left);
+});

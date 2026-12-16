@@ -74,6 +74,11 @@ export const env = {
 		Arma: process.env.WINGED_AVIATOR_ARMA_ROLE_ID || undefined,
 		DCS: process.env.WINGED_AVIATOR_DCS_ROLE_ID || undefined,
 	},
+	// Empty means nobody can record.
+	recorderTokens: (process.env.RECORDER_TOKENS ?? "")
+		.split(",")
+		.map((token) => token.trim())
+		.filter(Boolean),
 	// The release tag, from the image build. The panel shows it.
 	version: process.env.VERSION || "dev",
 };

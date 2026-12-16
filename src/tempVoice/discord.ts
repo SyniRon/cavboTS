@@ -11,6 +11,7 @@ import { getMilpacByDiscordId } from "../cavApi.ts";
 import { client } from "../client.ts";
 import { db } from "../db/index.ts";
 import { env } from "../env.ts";
+import { recorders } from "../recording/discord.ts";
 import { createHubs, type HubChannel } from "./hubs.ts";
 import { lockNoticeRow } from "./locks.ts";
 import { suggestionRow } from "./names.ts";
@@ -43,6 +44,7 @@ export const tempVoice = createTempVoice(
 	db,
 	{
 		guild: available,
+		isRecorder: recorders.has,
 		create: async ({ parentId, permissionsFrom, ...channel }) => {
 			const guild = required();
 			const created = await guild.channels.create({
