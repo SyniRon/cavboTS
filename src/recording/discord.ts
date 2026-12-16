@@ -16,6 +16,7 @@ import {
 	Events,
 	GatewayIntentBits,
 	type Guild,
+	Status,
 	type VoiceState,
 } from "discord.js";
 import { env } from "../env.ts";
@@ -45,6 +46,7 @@ async function joinVoice(
 	guild: Guild,
 	channelId: string,
 	recorder: number,
+	loggedOut: AbortSignal,
 ): Promise<Voice> {
 	const { client } = guild;
 	const me = client.user.id;
@@ -66,12 +68,19 @@ async function joinVoice(
 		log.warn("voice_connection_error", { ...line, err }),
 	);
 	try {
-		await entersState(connection, VoiceConnectionStatus.Ready, connectLimit);
+		await entersState(
+			connection,
+			VoiceConnectionStatus.Ready,
+			AbortSignal.any([loggedOut, AbortSignal.timeout(connectLimit)]),
+		);
 	} catch (err) {
 		leave();
 		throw err;
 	}
 
+	const joined = connection.state;
+	const player = createAudioPlayer();
+	player.on("error", (err) => log.warn("chime_failed", { ...line, err }));
 	let stopListening = () => {};
 	return {
 		listen(events) {
@@ -91,6 +100,7 @@ async function joinVoice(
 				if (before.status === after.status) return;
 				switch (after.status) {
 					case VoiceConnectionStatus.Ready:
+						closeCode = undefined;
 						return events.ready();
 					case VoiceConnectionStatus.Destroyed:
 						return events.closed();
@@ -131,10 +141,18 @@ async function joinVoice(
 							packet,
 						),
 					)
-					// It ends this subscription. The speaker's next word starts another.
+					// It ends this subscription.
 					.on("error", (err) =>
 						log.warn("voice_packet_unreadable", { ...line, err }),
-					);
+					)
+					// "start" comes only after a pause, so it misses a speaker who goes on.
+					.on("close", () => {
+						if (
+							receiver.speaking.users.has(userId) &&
+							connection.state.status !== VoiceConnectionStatus.Destroyed
+						)
+							follow(userId);
+					});
 			}
 
 			const tellSelf = ({ channelId, serverDeaf }: VoiceState) =>
@@ -157,14 +175,13 @@ async function joinVoice(
 			});
 			receiver.speaking.on("start", follow);
 
-			readCloseCode(connection.state);
+			readCloseCode(joined);
 			for (const userId of receiver.speaking.users.keys()) follow(userId);
 			const state = guild.voiceStates.cache.get(me);
 			if (state) tellSelf(state);
+			changed(joined, connection.state);
 		},
 		chime() {
-			const player = createAudioPlayer();
-			player.on("error", (err) => log.warn("chime_failed", { ...line, err }));
 			connection.subscribe(player);
 			player.play(
 				createAudioResource(createReadStream(chimeFile), {
@@ -175,6 +192,8 @@ async function joinVoice(
 		rejoin: () => void connection.rejoin(self),
 		leave() {
 			stopListening();
+			// Left to itself, a chime cut off here never ends.
+			player.stop(true);
 			leave();
 		},
 	};
@@ -191,13 +210,20 @@ function createRecorder(token: string, place: number) {
 	);
 
 	let busy = false;
-	let recording: Recording | undefined;
-	const guild = () =>
-		client.isReady() ? client.guilds.cache.get(env.guildId) : undefined;
+	let recording: Promise<Recording> | undefined;
+	const loggedOut = new AbortController();
+	// Only while the gateway is up. client.isReady() stays true through an
+	// outage.
+	const guild = () => {
+		const found = client.guilds.cache.get(env.guildId);
+		return found?.available && found.shard.status === Status.Ready
+			? found
+			: undefined;
+	};
 
 	return {
 		id: accountId(token),
-		free: () => !busy && (guild()?.available ?? false),
+		free: () => !busy && guild() !== undefined,
 
 		// Joins a channel, plays the chime and records into `dir`. Rejects if it
 		// can't, and then the recorder is free again.
@@ -209,22 +235,27 @@ function createRecorder(token: string, place: number) {
 			const from = guild();
 			if (busy || !from) throw new Error(`recorder ${place} is not free`);
 			busy = true;
+			recording = startRecording(
+				{ channelId, dir, recorder: place },
+				async () => {
+					const voice = await joinVoice(
+						from,
+						channelId,
+						place,
+						loggedOut.signal,
+					);
+					return {
+						...voice,
+						leave() {
+							voice.leave();
+							busy = false;
+						},
+					};
+				},
+				hear,
+			);
 			try {
-				recording = await startRecording(
-					{ channelId, dir, recorder: place },
-					async () => {
-						const voice = await joinVoice(from, channelId, place);
-						return {
-							...voice,
-							leave() {
-								voice.leave();
-								busy = false;
-							},
-						};
-					},
-					hear,
-				);
-				return recording;
+				return await recording;
 			} catch (err) {
 				busy = false;
 				throw err;
@@ -240,7 +271,10 @@ function createRecorder(token: string, place: number) {
 			}
 		},
 		async logOut() {
-			await recording?.stop();
+			loggedOut.abort();
+			// A join that failed, or was cut short here, has nothing to stop.
+			const started = await recording?.catch(() => undefined);
+			await started?.stop();
 			await client.destroy();
 		},
 	};
