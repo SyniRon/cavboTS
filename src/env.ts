@@ -79,6 +79,8 @@ export const env = {
 		.split(",")
 		.map((token) => token.trim())
 		.filter(Boolean),
+	// Each recording's files go in a folder of their own in here.
+	recordingsDir: process.env.RECORDINGS_DIR || "recordings",
 	// The release tag, from the image build. The panel shows it.
 	version: process.env.VERSION || "dev",
 };

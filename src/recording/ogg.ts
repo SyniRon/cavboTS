@@ -12,7 +12,7 @@ export const preSkip = 3840;
 
 const headerSize = 27;
 const maxSegments = 255;
-export const firstPage = 2;
+const firstPage = 2;
 const lastPage = 4;
 
 // Ogg's CRC-32 is not reflected, so zlib's does not fit.

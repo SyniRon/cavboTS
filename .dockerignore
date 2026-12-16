@@ -2,6 +2,7 @@
 .idea
 .env
 node_modules
+recordings
 deprecated
 docker-compose.yml
 README.md

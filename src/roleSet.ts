@@ -4,9 +4,9 @@ import * as schema from "./db/schema.ts";
 
 // A set of roles a panel admin sets for the whole server, each in a table of
 // one row. Its change log entries carry its action, which also keys the diff.
-type RoleSet = {
+export type RoleSet = {
 	table: typeof schema.immuneRoles;
-	action: "immune_roles" | "moderator_roles" | "ao_roles";
+	action: "immune_roles" | "moderator_roles" | "ao_roles" | "recording_roles";
 };
 
 // The roles whose holders /warn refuses (GLOSSARY.md, Immune role).
@@ -26,6 +26,12 @@ export const moderatorRoles: RoleSet = {
 export const aoRoles: RoleSet = {
 	table: schema.aoRoles,
 	action: "ao_roles",
+};
+
+// The roles whose holders may use /record (GLOSSARY.md, Recording role).
+export const recordingRoles: RoleSet = {
+	table: schema.recordingRoles,
+	action: "recording_roles",
 };
 
 type Reader = Pick<Database, "select">;

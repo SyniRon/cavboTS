@@ -5,6 +5,7 @@ import { log } from "../log.ts";
 import { memberList } from "../memberList.ts";
 import { metrics } from "../metrics/discord.ts";
 import { missingRoles, readRankLadder } from "../rankLadder.ts";
+import { recordings } from "../recording/recordings.ts";
 import { tempVoice } from "../tempVoice/discord.ts";
 import type { Event } from "./types.ts";
 
@@ -30,5 +31,6 @@ export default {
 			checkRankRoles(guild),
 			metrics.guildAvailable(),
 			guild.id === env.guildId && tempVoice.guildAvailable(),
+			guild.id === env.guildId && recordings.guildAvailable(),
 		]),
 } satisfies Event;

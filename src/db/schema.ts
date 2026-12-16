@@ -21,6 +21,8 @@ import type {
 	ReportMember,
 } from "../foxhole/core.ts";
 import type { RankRoles } from "../rankLadder.ts";
+import type { Speaker } from "../recording/capture.ts";
+import type { Ended } from "../recording/notice.ts";
 
 // Every table of the bot is in this Postgres schema. The Go bot's tables stay
 // in public until cutover, so the two never share a name.
@@ -69,6 +71,7 @@ const roleSet = (name: string) =>
 export const immuneRoles = roleSet("immune_roles");
 export const moderatorRoles = roleSet("moderator_roles");
 export const aoRoles = roleSet("ao_roles");
+export const recordingRoles = roleSet("recording_roles");
 
 // The rank roles and the Discharged role (GLOSSARY.md), in one row that the
 // panel's first save writes. No row is the role IDs in code at version 0. A
@@ -104,6 +107,7 @@ export const changeLog = bot.table(
 				| "moderator_roles"
 				| "rank_roles"
 				| "ao_roles"
+				| "recording_roles"
 				| "foxhole_group"
 				| "joiners_groups"
 				| "create_hub"
@@ -256,6 +260,32 @@ export const spawnedChannels = bot.table("spawned_channels", {
 	lockedBy: text("locked_by"),
 	// The lock notice's message. Null when it could not be posted.
 	lockNoticeId: text("lock_notice_id"),
+});
+
+// One row per recording (GLOSSARY.md), whose files are in the folder named by
+// its ID. A row with no stopped_at that is not running now was cut short by a
+// restart.
+export const recordings = bot.table("recordings", {
+	id: integer().primaryKey().generatedAlwaysAsIdentity(),
+	channelId: text("channel_id").notNull(),
+	channelName: text("channel_name").notNull(),
+	starterId: text("starter_id").notNull(),
+	starterName: text("starter_name").notNull(),
+	recorderId: text("recorder_id").notNull(),
+	// Null when the notice could not be posted.
+	noticeId: text("notice_id"),
+	startedAt: timestamp("started_at", { withTimezone: true })
+		.notNull()
+		.defaultNow(),
+	stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+	ended: text().$type<Ended>(),
+	speakers: jsonb().$type<Speaker[]>().notNull().default([]),
+	files: text()
+		.$type<"building" | "ready" | "failed">()
+		.notNull()
+		.default("building"),
+	// Null when the recording has no share link.
+	shareKey: text("share_key").unique(),
 });
 
 // Discord activity for the Metrics page (GLOSSARY.md): IDs and times only,
