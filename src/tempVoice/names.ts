@@ -69,14 +69,14 @@ export function suggestNames(billets: readonly string[], scope: string) {
 }
 
 // A button names the channel and its new name, so a press needs no stored
-// state and works after a restart.
-export const suggestionId = /^voice-rename:(\d+):(.+)$/;
+// state and works after a restart. The ID is the Go bot's, as lockButtonId is.
+export const suggestionId = /^voice-rename::name::(\d+)::(.+)$/;
 
 export const suggestionRow = (channelId: string, names: readonly string[]) =>
 	new ActionRowBuilder<ButtonBuilder>().addComponents(
 		names.map((name) =>
 			new ButtonBuilder()
-				.setCustomId(`voice-rename:${channelId}:${name}`)
+				.setCustomId(`voice-rename::name::${channelId}::${name}`)
 				.setLabel(name)
 				.setStyle(ButtonStyle.Primary),
 		),

@@ -115,7 +115,7 @@ describe("/voice-rename", () => {
 
 it("renames the channel a name button names", async () => {
 	const s = scene();
-	const reply = await s.press("voice-rename:55:🚦 A/3-7 HQ");
+	const reply = await s.press("voice-rename::name::55::🚦 A/3-7 HQ");
 	assert.deepEqual(s.calls, [
 		{ by: "1", name: "🚦 A/3-7 HQ", channelId: "55" },
 	]);
