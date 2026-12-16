@@ -262,13 +262,14 @@ export async function saveApprovals(json: {
 
 export async function previewAction(json: PreviewBody) {
 	const res = await foxhole.preview.$post({ json });
-	if (
-		res.status === 200 ||
-		res.status === 422 ||
-		res.status === 502 ||
-		res.status === 503
-	)
+	if (res.status === 200 || res.status === 422 || res.status === 503)
 		return res.json();
+	if (res.status === 502) {
+		// A roster that didn't load names its refusal. The forum's own 502 is
+		// empty.
+		const body = await res.json();
+		if ("refused" in body) return body;
+	}
 	return failed(res);
 }
 

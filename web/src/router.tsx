@@ -17,7 +17,7 @@ import {
 	settingsQuery,
 } from "./api.ts";
 import { Console } from "./console.tsx";
-import { PanelError } from "./failure.tsx";
+import { hideFailure, PanelError } from "./failure.tsx";
 import { Foxhole } from "./foxhole.tsx";
 import { AddHub } from "./hubAdd.tsx";
 import { FirstHub, Hubs, Moderators, PickedHub, RemovedHub } from "./hubs.tsx";
@@ -183,6 +183,11 @@ export const router = createRouter({
 			});
 	},
 	defaultNotFoundComponent: NotFound,
+});
+
+// A failure's toast speaks of the page it happened on.
+router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
+	if (pathChanged) hideFailure();
 });
 
 declare module "@tanstack/react-router" {
