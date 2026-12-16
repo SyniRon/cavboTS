@@ -111,9 +111,6 @@ function NoteCell({
 			saveFoxholeNote(row.id, { before: e.before, note: e.text }),
 		onSuccess: async (result, e) => {
 			if ("refused" in result) {
-				// The page as it stands now is the wait for that list, which
-				// would take the note's place.
-				if (result.refused === "member-list") return setRefusal(result.refused);
 				const fresh = await queryClient.fetchQuery(foxholeQuery);
 				setRefusal(result.refused);
 				if (result.refused === "stale" && "holders" in fresh) {
