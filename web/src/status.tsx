@@ -5,11 +5,12 @@ import {
 	useLocation,
 	useRouter,
 } from "@tanstack/react-router";
-import { type FoxholeWait, PanelError } from "./api.ts";
+import type { FoxholeWait } from "./api.ts";
 import { Block, Note, PageTitle } from "./console.tsx";
+import { PanelError } from "./failure.tsx";
 import { isCause, Signin } from "./signin.tsx";
 
-// The page for a call the panel didn't answer with success. A 401 shows the
+// The page for a load the panel didn't answer with success. A 401 shows the
 // sign-in in place, and the sign-in comes back to this address.
 export function PanelErrorView({ error }: ErrorComponentProps) {
 	const router = useRouter();

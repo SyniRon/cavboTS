@@ -75,7 +75,6 @@ export function useActions(
 
 	const preview = useMutation({
 		mutationFn: (r: Request) => previewAction(r.body),
-		throwOnError: true,
 		onMutate: () => {
 			setNote(undefined);
 			setTab("actions");
@@ -89,7 +88,6 @@ export function useActions(
 
 	const start = useMutation({
 		mutationFn: startAction,
-		throwOnError: true,
 		onMutate: () => setNote(undefined),
 		onSuccess: async (answer) => {
 			if ("refused" in answer) return setNote(refusalOf(answer));

@@ -30,7 +30,6 @@ export function AddHub() {
 
 	const add = useMutation({
 		mutationFn: (save: () => ReturnType<typeof createHub>) => save(),
-		throwOnError: true,
 		onSuccess: async (result) => {
 			if ("refused" in result) {
 				setRefusal(refusalText(result));
@@ -42,7 +41,8 @@ export function AddHub() {
 				title: "Saved.",
 				message: `Added hub ${base}. It has the default settings.`,
 			});
-			await refreshHubs();
+			// The hub's own address loads the page again, and shows why it can't.
+			await refreshHubs().catch(() => {});
 			await navigate({
 				to: "/hubs/$hubId",
 				params: { hubId: String(result.saved) },

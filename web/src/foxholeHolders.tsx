@@ -5,6 +5,7 @@ import {
 	TextInput,
 	VisuallyHidden,
 } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FoxholeRole } from "../../src/foxhole/core.ts";
@@ -108,10 +109,9 @@ function NoteCell({
 	const save = useMutation({
 		mutationFn: (e: { before: string; text: string }) =>
 			saveFoxholeNote(row.id, { before: e.before, note: e.text }),
-		throwOnError: true,
 		onSuccess: async (result, e) => {
-			const fresh = await queryClient.fetchQuery(foxholeQuery);
 			if ("refused" in result) {
+				const fresh = await queryClient.fetchQuery(foxholeQuery);
 				setRefusal(result.refused);
 				if (result.refused === "stale" && "holders" in fresh) {
 					const now = [...fresh.holders, ...fresh.noRole].find(
@@ -121,6 +121,14 @@ function NoteCell({
 				}
 				return;
 			}
+			// The row holds the older note when the refresh fails.
+			await queryClient.fetchQuery(foxholeQuery).catch(() =>
+				notifications.show({
+					color: "green",
+					title: "Saved.",
+					message: `Saved the note on ${row.displayName}. Reload the page to see it.`,
+				}),
+			);
 			close();
 			if (result.offPage) onCleared(row);
 		},
@@ -333,7 +341,6 @@ export function Holders({
 
 	const approvals = useMutation({
 		mutationFn: saveApprovals,
-		throwOnError: true,
 		onSuccess: async (answer, { op }) => {
 			if ("refused" in answer)
 				return setResult({

@@ -85,7 +85,6 @@ export function RankRoles() {
 
 	const save = useMutation({
 		mutationFn: saveRankRoles,
-		throwOnError: true,
 		onSuccess: async (result) => {
 			if ("dropped" in result) {
 				setRefusal(undefined);
@@ -93,7 +92,7 @@ export function RankRoles() {
 			}
 			setDropped(undefined);
 			if ("refused" in result) {
-				// Nothing was saved, so a failed refresh shows its error page. A
+				// Nothing was saved, so a failed refresh shows as a failure. A
 				// fetch begun before the refusal could hold the older roles.
 				await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
 				const fresh = await queryClient.fetchQuery(settingsQuery);

@@ -135,10 +135,9 @@ export function useSetForm<R extends string>({
 
 	const save = useMutation({
 		mutationFn: () => saveIds(version, value),
-		throwOnError: true,
 		onSuccess: async (result) => {
 			if ("refused" in result) {
-				// Nothing was saved, so a failed refresh shows its error page.
+				// Nothing was saved, so a failed refresh shows as a failure.
 				const fresh = await refresh();
 				if (result.refused !== "stale") return setRefusal(result.refused);
 				// A stale draft takes the version now stored, so saving it again

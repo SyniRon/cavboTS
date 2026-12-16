@@ -161,6 +161,9 @@ a:hover {
 .mantine-Notification-title {
 	color: var(--text-hi);
 }
+.toast-text {
+	margin: 0 0 10px;
+}
 
 /* Fields: body text on the field, a gold ring and a step up on focus. */
 .field-label {

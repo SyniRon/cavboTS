@@ -148,7 +148,6 @@ function Running({
 	const queryClient = useQueryClient();
 	const stop = useMutation({
 		mutationFn: stopAction,
-		throwOnError: true,
 		// A stale Stop means the action has ended, which the page shows.
 		onSuccess: () =>
 			queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey }),
