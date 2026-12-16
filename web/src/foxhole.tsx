@@ -40,6 +40,12 @@ function Page({ page }: { page: FoxholePage }) {
 	return (
 		<>
 			<PageTitle title="Foxhole" />
+			{!page.connected && (
+				<Note tone="gray">
+					Cavbot2 has lost its connection to Discord. The holder list may be out
+					of date.
+				</Note>
+			)}
 			{page.missingRoles.length > 0 && (
 				<Note tone="gray">
 					The server has no {rolesLabel(page.missingRoles)} Foxhole role, so

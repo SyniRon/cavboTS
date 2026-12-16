@@ -3,7 +3,7 @@ import "./sentry.ts";
 import type { Server } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { flush } from "@sentry/node";
-import type { ClientEvents } from "discord.js";
+import { type ClientEvents, Status } from "discord.js";
 import { searchRosterByPosition } from "./cavApi.ts";
 import { client } from "./client.ts";
 import { db, migrateDatabase } from "./db/index.ts";
@@ -52,6 +52,9 @@ const roles = () =>
 			managed,
 		}));
 
+const connected = () =>
+	client.guilds.cache.get(env.guildId)?.shard.status === Status.Ready;
+
 const members = () => {
 	const list = memberList.read();
 	return list.status === "complete"
@@ -84,6 +87,7 @@ if (env.panel)
 		config: env.panel,
 		db,
 		roles,
+		connected,
 		members,
 		sections: readSections,
 		joiners: readJoinerMembers,

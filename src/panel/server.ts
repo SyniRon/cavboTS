@@ -72,6 +72,8 @@ export type PanelDeps = {
 	db: Database;
 	// The guild's roles, or undefined while Discord has sent none.
 	roles: () => Role[] | undefined;
+	// False while the gateway connection is down and the roles may be old.
+	connected: () => boolean;
 	// Each member's role IDs, or undefined until the member list is complete.
 	members: () => string[][] | undefined;
 	// The Metrics page's sections, or undefined while the guild is unavailable.
@@ -249,6 +251,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 		for (const id of members?.flat() ?? [])
 			holders[id] = (holders[id] ?? 0) + 1;
 		return {
+			connected: deps.connected(),
 			version: immune.version,
 			immune: immune.roleIds,
 			changes: immune.changes,
