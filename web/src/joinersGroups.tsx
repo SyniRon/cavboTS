@@ -63,7 +63,10 @@ export function JoinersGroups() {
 							value={form.value}
 							onChange={(ids) => {
 								setInvalid(false);
-								form.edit(ids);
+								// Mantine keeps the space typed after a comma.
+								form.edit([
+									...new Set(ids.map((id) => id.trim()).filter(Boolean)),
+								]);
 							}}
 							readOnly={form.saving}
 						/>

@@ -135,6 +135,8 @@ const joinersRoute = createRoute({
 	path: "/joiners",
 	validateSearch: joinersSearch,
 	loaderDeps: ({ search: { week } }) => ({ week }),
+	// Fresh on every pick of an AO too, since members join under it.
+	shouldReload: true,
 	loader: ({ context, deps }) =>
 		context.queryClient.fetchQuery(joinersQuery(deps.week)),
 	component: function JoinersPage() {
