@@ -55,7 +55,7 @@ export function PanelErrorView({ error }: ErrorComponentProps) {
 	);
 }
 
-export function NoAccess() {
+function NoAccess() {
 	return (
 		<>
 			<PageTitle title="No access" />

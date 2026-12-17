@@ -325,7 +325,13 @@ export function sharedApi(db: Database, deps: RecordingsDeps) {
 				sql`encode(sha256(convert_to(${recordings.shareKey}, 'UTF8')), 'hex') = ${hash}`,
 			);
 		if (!row) return c.json({}, 404);
-		c.set("recording", row);
+		// A speaker whose name the bot never learned is stored under their
+		// Discord ID.
+		const speakers = row.speakers.map(({ id, name }) => ({
+			id,
+			name: name === id ? "Unknown speaker" : name,
+		}));
+		c.set("recording", { ...row, speakers });
 		await next();
 	});
 

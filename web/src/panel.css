@@ -1248,9 +1248,11 @@ a.hubs-item:focus-visible {
 .rec-len {
 	white-space: nowrap;
 }
-.rec-ch,
-.rec-by {
+.rec-ch {
 	overflow-wrap: anywhere;
+}
+.rec-by {
+	overflow-wrap: break-word;
 }
 .rec .fx-opened {
 	padding: 0 0 0 36px;

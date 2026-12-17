@@ -16,6 +16,7 @@ import {
 	unshareRecording,
 } from "./api.ts";
 import { Block, Note, PageTitle, zulu } from "./console.tsx";
+import { PanelError } from "./failure.tsx";
 import {
 	Downloads,
 	EndedWords,
@@ -29,7 +30,10 @@ const openerId = (id: number) => `open-recording-${id}`;
 // The Recordings page (GLOSSARY.md). The bot's link names a recording in the
 // address, and its row starts open.
 export function Recordings() {
-	const { data } = useSuspenseQuery(recordingsQuery);
+	const { data, error } = useSuspenseQuery(recordingsQuery);
+	// The session can end while the page refreshes itself. Any other failed
+	// refresh keeps the page.
+	if (error instanceof PanelError && error.status === 401) throw error;
 	const { data: user } = useQuery({ ...sessionQuery, enabled: false });
 	const { recordingId } = useParams({ strict: false });
 	const page = useRef<HTMLDivElement>(null);
@@ -168,7 +172,7 @@ export function Recordings() {
 						{every ? (
 							"Nobody has a recording."
 						) : (
-							<NoneOfYours account={data.account} />
+							<NoneOfYours account={data.account} admin={user?.admin} />
 						)}
 					</div>
 				)}
@@ -177,7 +181,10 @@ export function Recordings() {
 	);
 }
 
-function NoneOfYours({ account }: Pick<RecordingsPage, "account">) {
+function NoneOfYours({
+	account,
+	admin,
+}: Pick<RecordingsPage, "account"> & { admin?: boolean }) {
 	const { data: frame } = useSuspenseQuery(frameQuery);
 	switch (account) {
 		case "found":
@@ -185,7 +192,7 @@ function NoneOfYours({ account }: Pick<RecordingsPage, "account">) {
 		case "unchecked":
 			return "Cavbot2 couldn't read your milpac, which tells it your Discord account. Reload this page in a minute.";
 		case "no_milpac":
-			return "You have no milpac, so Cavbot2 can't tell which recordings you started. Ask a panel admin for a share link to yours.";
+			return `You have no milpac, so Cavbot2 can't tell which recordings you started.${admin ? "" : " Ask a panel admin for a share link to yours."}`;
 		case "no_discord":
 			return (
 				<>
