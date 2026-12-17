@@ -279,6 +279,8 @@ export const recordings = bot.table("recordings", {
 		.defaultNow(),
 	stoppedAt: timestamp("stopped_at", { withTimezone: true }),
 	ended: text().$type<Ended>(),
+	// The member who stopped it. Null for any other end.
+	stoppedByName: text("stopped_by_name"),
 	speakers: jsonb().$type<Speaker[]>().notNull().default([]),
 	files: text()
 		// With mix_failed the tracks and the info file are there, and only the

@@ -64,6 +64,12 @@ import { json } from "./body.ts";
 import { type FoxholeDeps, foxholeApi } from "./foxhole.ts";
 import { hubsApi } from "./hubs.ts";
 import {
+	discordAccount,
+	type RecordingsDeps,
+	recordingsApi,
+	sharedApi,
+} from "./recordings.ts";
+import {
 	addedAndRemoved,
 	eligibleOf,
 	pickerRoles,
@@ -90,6 +96,7 @@ export type PanelDeps = {
 	joiners: typeof readJoinerMembers;
 	foxhole: FoxholeDeps;
 	hubs: Hubs;
+	recordings: RecordingsDeps;
 	// The spawned channels, whose owners follow the rank roles.
 	voice: Pick<TempVoice, "applyRankRoles">;
 	version: string;
@@ -528,6 +535,8 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),
 			)
 			.route("/hubs", hubsApi(deps, withSession, adminOnly))
+			.route("/recordings", recordingsApi(db, deps.recordings, withSession))
+			.route("/shared", sharedApi(db, deps.recordings))
 	);
 }
 
@@ -634,6 +643,8 @@ export function panelApp(deps: PanelDeps) {
 			accessToken: exchange.token,
 			user: check.user,
 			...access,
+			// The sign-in does not wait for it.
+			discord: discordAccount(deps.recordings, check.user),
 		});
 		log.info("panel_sign_in", {
 			username: check.user.username,

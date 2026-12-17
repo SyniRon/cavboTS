@@ -61,6 +61,17 @@ export const getServiceHistory = (username: string) =>
 		ServiceHistory,
 	);
 
+// Whose milpac a forum username finds, and the Discord account it names, empty
+// for none.
+export const MilpacOwner = type({
+	// The forum user ID.
+	user: { userId: "string" },
+	discordId: "string",
+});
+
+export const getMilpacOwner = (username: string) =>
+	get(`milpacs/profile/username/${encodeURIComponent(username)}`, MilpacOwner);
+
 export const getMilpacByGamertag = (gamertag: string) =>
 	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
 

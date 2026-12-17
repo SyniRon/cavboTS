@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { flush } from "@sentry/node";
 import { type ClientEvents, Status } from "discord.js";
-import { searchRosterByPosition } from "./cavApi.ts";
+import { getMilpacOwner, searchRosterByPosition } from "./cavApi.ts";
 import { client } from "./client.ts";
 import { db, migrateDatabase } from "./db/index.ts";
 import { env } from "./env.ts";
@@ -105,6 +105,11 @@ if (env.panel)
 			roster: searchRosterByPosition,
 		},
 		hubs,
+		recordings: {
+			dir: env.recordingsDir,
+			remove: recordingFiles.remove,
+			milpacOwner: getMilpacOwner,
+		},
 		voice: tempVoice,
 		version: env.version,
 	});

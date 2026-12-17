@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type } from "arktype";
 import type { PanelConfig } from "../env.ts";
+import type { DiscordAccount } from "./recordings.ts";
 
 // Sign-in through the forum's OAuth2, and the group check on every request
 // (GLOSSARY.md: Panel session, Pending sign-in, Group check).
@@ -48,6 +49,8 @@ export type Session = {
 	foxholeManager: boolean;
 	// In one of the Joiners groups.
 	joinersViewer: boolean;
+	// From the sign-in, or from a later look by the Recordings page.
+	discord: Promise<DiscordAccount>;
 };
 
 type Pending = {

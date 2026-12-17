@@ -264,7 +264,11 @@ export function createRecordings(
 		});
 		await db
 			.update(recordings)
-			.set({ stoppedAt: at, ended })
+			.set({
+				stoppedAt: at,
+				ended,
+				stoppedByName: by && discord.member(by)?.name,
+			})
 			.where(eq(recordings.id, r.id))
 			.then(
 				() => void build(r.id),

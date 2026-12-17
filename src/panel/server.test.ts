@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import type { getMilpacOwner } from "../cavApi.ts";
 import type { Database } from "../db/index.ts";
 import { aoRoles, changeLog, recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
@@ -23,6 +35,9 @@ import {
 } from "../foxhole/store.ts";
 import { log } from "../log.ts";
 import { type LadderRoles, readRankLadder } from "../rankLadder.ts";
+import { captureFiles, type Speaker } from "../recording/capture.ts";
+import { createRecordingFiles, infoPath, mixPath } from "../recording/files.ts";
+import { trackPath } from "../recording/tracks.ts";
 import { immuneRoles, readRoleSet } from "../roleSet.ts";
 import { createHubs, type HubChannel } from "../tempVoice/hubs.ts";
 import type { ForumUser } from "./auth.ts";
@@ -226,6 +241,10 @@ async function scene(
 	const joiners: { list: ReturnType<PanelDeps["joiners"]> } = {
 		list: { status: "complete", connected: true, members: [] },
 	};
+	const recordingsDir = mkdtempSync(join(tmpdir(), "panel-recordings-"));
+	t.after(() => rmSync(recordingsDir, { recursive: true }));
+	// What the 7Cav API answers for each forum username.
+	const milpacs = new Map<string, Awaited<ReturnType<typeof getMilpacOwner>>>();
 	const server = createServer(
 		panelHandler({
 			config,
@@ -245,6 +264,14 @@ async function scene(
 				roster: async () => "failed",
 			},
 			hubs: fakeHubs(db),
+			recordings: {
+				dir: recordingsDir,
+				remove: createRecordingFiles(db, {
+					dir: recordingsDir,
+					mix: async () => {},
+				}).remove,
+				milpacOwner: async (username) => milpacs.get(username) ?? "not_found",
+			},
 			voice: {
 				applyRankRoles: async (ladder) => {
 					applied.push(ladder.roles);
@@ -296,11 +323,14 @@ async function scene(
 				if (/Max-Age=0/.test(set)) jar.delete(name);
 				else jar.set(name, value);
 			}
-			const text = await res.text();
+			const bytes = Buffer.from(await res.arrayBuffer());
+			const text = bytes.toString();
 			return {
 				status: res.status,
 				location: res.headers.get("location") ?? "",
 				cache: res.headers.get("cache-control") ?? "",
+				headers: res.headers,
+				bytes,
 				text,
 				json: () => JSON.parse(text),
 			};
@@ -315,7 +345,18 @@ async function scene(
 		};
 		return { go, save, signIn };
 	};
-	return { db, forum, clock, browser, origin, applied, joiners, fx: foxhole.f };
+	return {
+		db,
+		forum,
+		clock,
+		browser,
+		origin,
+		applied,
+		joiners,
+		recordingsDir,
+		milpacs,
+		fx: foxhole.f,
+	};
 }
 
 describe("the panel", () => {
@@ -1105,5 +1146,389 @@ describe("the hubs API", () => {
 				400,
 			);
 		assert.equal((await db.select().from(changeLog)).length, 1);
+	});
+});
+
+describe("the Recordings API", () => {
+	const ann = { id: "801", name: "SGT.Example.A" };
+	const startedAt = new Date("2026-10-01T19:00:00Z");
+	const stoppedAt = new Date("2026-10-01T20:30:00Z");
+	const mixed = "0123456789";
+	const milpac = (user: ForumUser, discordId: string) => ({
+		user: { userId: String(user.user_id) },
+		discordId,
+	});
+
+	// The member is 700 on Discord, and the admin 701.
+	async function recordingScene(t: TestContext) {
+		const s = await scene(t);
+		s.milpacs.set(member.username, milpac(member, "700"));
+		s.milpacs.set(admin.username, milpac(admin, "701"));
+		const folder = (id: number) => join(s.recordingsDir, String(id));
+		return Object.assign(s, {
+			folder,
+			// A recording the member started, with its files.
+			async record(
+				row: Partial<typeof recordings.$inferInsert> = {},
+				speakers: Speaker[] = [ann],
+			) {
+				const [added] = await s.db
+					.insert(recordings)
+					.values({
+						channelId: "900",
+						channelName: "1-7 Büro/Ops",
+						starterId: "700",
+						starterName: "CPL.Sample.B",
+						recorderId: "r1",
+						startedAt,
+						stoppedAt,
+						ended: "empty",
+						files: "ready",
+						speakers,
+						...row,
+					})
+					.returning();
+				assert.ok(added);
+				const dir = folder(added.id);
+				mkdirSync(dir);
+				writeFileSync(mixPath(dir), mixed);
+				writeFileSync(infoPath(dir), "the info");
+				for (const { id } of speakers)
+					writeFileSync(trackPath(dir, id), `track of ${id}`);
+				return added.id;
+			},
+			async signedIn(user: ForumUser) {
+				const b = s.browser();
+				await b.signIn(user);
+				return b;
+			},
+			rows: () => s.db.select().from(recordings).orderBy(recordings.id),
+		});
+	}
+	type Browser = Awaited<
+		ReturnType<Awaited<ReturnType<typeof recordingScene>>["signedIn"]>
+	>;
+	const listOf = async (b: Browser) =>
+		(await b.go("/api/recordings"))
+			.json()
+			.recordings.map((r: { id: number; mine: boolean }) => [r.id, r.mine]);
+
+	// The files in a zip, by name, as unzip extracts them.
+	function unzipped(t: TestContext, zip: Buffer) {
+		const dir = mkdtempSync(join(tmpdir(), "panel-unzip-"));
+		t.after(() => rmSync(dir, { recursive: true }));
+		writeFileSync(join(dir, "a.zip"), zip);
+		execFileSync("unzip", ["-q", "a.zip", "-d", "out"], {
+			cwd: dir,
+			env: { ...process.env, LC_ALL: "C.UTF-8" },
+		});
+		return Object.fromEntries(
+			readdirSync(join(dir, "out")).map((name) => [
+				name,
+				readFileSync(join(dir, "out", name), "utf8"),
+			]),
+		);
+	}
+
+	it("gives a member the recordings they started, and a panel admin every one", async (t) => {
+		const s = await recordingScene(t);
+		const first = await s.record();
+		const second = await s.record({
+			starterId: "701",
+			startedAt: new Date(+startedAt + 1),
+		});
+		assert.deepEqual(await listOf(await s.signedIn(member)), [[first, true]]);
+		const a = await s.signedIn(admin);
+		assert.deepEqual(await listOf(a), [
+			[second, true],
+			[first, false],
+		]);
+		assert.equal((await a.go(`/api/recordings/${first}/mix`)).text, mixed);
+		const visitor = s.browser();
+		for (const path of ["", `/${first}`, `/${first}/mix`, `/${first}/tracks`])
+			assert.equal((await visitor.go(`/api/recordings${path}`)).status, 401);
+	});
+
+	it("answers for another's recording as for one that does not exist", async (t) => {
+		const s = await recordingScene(t);
+		const theirs = await s.record({ starterId: "701", shareKey: "k" });
+		const b = await s.signedIn(member);
+		for (const [method, path] of [
+			["GET", ""],
+			["GET", "/mix"],
+			["GET", "/tracks"],
+			["DELETE", ""],
+			["POST", "/share"],
+			["DELETE", "/share"],
+		]) {
+			const call = (id: number | string) =>
+				b.go(`/api/recordings/${id}${path}`, { method });
+			const [answer, missing, huge] = [
+				await call(theirs),
+				await call(theirs + 1),
+				await call("99999999999"),
+			];
+			assert.equal(answer.status, 404, `${method} ${path}`);
+			assert.equal(answer.text, missing.text);
+			assert.equal(answer.text, huge.text);
+		}
+		assert.equal((await s.rows())[0]?.shareKey, "k");
+		assert.ok(existsSync(s.folder(theirs)));
+	});
+
+	it("says why it can't tell which recordings are a member's, and looks again when that can change", async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record();
+		for (const [answer, account, status, again] of [
+			["failed", "unchecked", 503, true],
+			["unreadable", "unchecked", 503, true],
+			[milpac(member, ""), "no_discord", 404, true],
+			["not_found", "no_milpac", 404, false],
+			// The username's last owner.
+			[milpac(admin, "700"), "no_milpac", 404, false],
+		] as const) {
+			s.milpacs.set(member.username, answer);
+			const b = await s.signedIn(member);
+			const list = (await b.go("/api/recordings")).json();
+			assert.deepEqual(list, { account, recordings: [] });
+			const one = await b.go(`/api/recordings/${id}`);
+			assert.equal(one.status, status);
+			assert.deepEqual(one.json(), { account });
+
+			s.milpacs.set(member.username, milpac(member, "700"));
+			const found = await b.go(`/api/recordings/${id}`);
+			assert.equal(found.status, again ? 200 : status, String(account));
+		}
+	});
+
+	it("tells what each recording has, and offers only the downloads that are there", async (t) => {
+		const s = await recordingScene(t);
+		const b = await s.signedIn(member);
+		const speaking = (id: number) =>
+			writeFileSync(
+				captureFiles(s.folder(id)).speakers,
+				`${JSON.stringify({ stream: 1, ...ann })}\n{"stream":2,"id"`,
+			);
+		const running = await s.record(
+			{ files: "building", stoppedAt: null, ended: null, speakers: [] },
+			[],
+		);
+		speaking(running);
+		const building = await s.record({ files: "building", speakers: [] });
+		speaking(building);
+		const ready = await s.record({ ended: "member", stoppedByName: "Name" });
+		const noMix = await s.record({ files: "mix_failed" });
+		rmSync(mixPath(s.folder(noMix)));
+		const silent = await s.record({}, []);
+		rmSync(mixPath(s.folder(silent)));
+
+		for (const [id, want, mix, tracks] of [
+			[running, { files: "building", stoppedAt: null, keptUntil: null }, 0, 0],
+			[building, { files: "building" }, 0, 0],
+			[ready, { ended: "member", stoppedByName: "Name" }, 1, 1],
+			[noMix, { files: "mix_failed" }, 0, 1],
+			[silent, { files: "ready" }, 0, 0],
+		] as const) {
+			const path = `/api/recordings/${id}`;
+			const facts = (await b.go(path)).json();
+			assert.partialDeepStrictEqual(facts, {
+				channelName: "1-7 Büro/Ops",
+				starterName: "CPL.Sample.B",
+				startedAt: startedAt.toISOString(),
+				speakers: id === silent ? [] : [ann.name],
+				shareKey: null,
+				...want,
+			});
+			const got = [await b.go(`${path}/mix`), await b.go(`${path}/tracks`)];
+			assert.deepEqual(
+				got.map((res) => res.status),
+				[mix ? 200 : 404, tracks ? 200 : 404],
+			);
+			assert.deepEqual(
+				[facts.mixBytes, facts.tracksBytes],
+				got.map((res) => (res.status === 200 ? res.bytes.length : null)),
+			);
+		}
+		const { lengthMs, keptUntil } = (
+			await b.go(`/api/recordings/${ready}`)
+		).json();
+		assert.equal(lengthMs, 90 * 60_000);
+		assert.equal(keptUntil, "2026-10-31T20:30:00.000Z");
+	});
+
+	it("zips the info file and the tracks, each under its speaker's name", async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record({}, [
+			{ id: "1", name: "Zoë 日本" },
+			{ id: "2", name: "SGT.Example.A" },
+			{ id: "3", name: "sgt.example.a" },
+			{ id: "4", name: "SGT.Example.A (2)" },
+		]);
+		const b = await s.signedIn(member);
+		const zip = await b.go(`/api/recordings/${id}/tracks`);
+		assert.equal(zip.headers.get("content-type"), "application/zip");
+		assert.deepEqual(unzipped(t, zip.bytes), {
+			"Zoë 日本.ogg": "track of 1",
+			"SGT.Example.A.ogg": "track of 2",
+			"sgt.example.a (2).ogg": "track of 3",
+			"SGT.Example.A (2) (2).ogg": "track of 4",
+			"info.txt": "the info",
+		});
+	});
+
+	it("sends any part of the mix, under the channel's name and the start", async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record();
+		const b = await s.signedIn(member);
+		const get = (Range: string) =>
+			b.go(`/api/recordings/${id}/mix`, { headers: { Range } });
+		const part = await get("bytes=2-4");
+		assert.equal(part.status, 206);
+		assert.equal(part.text, "234");
+		assert.equal(part.headers.get("content-range"), "bytes 2-4/10");
+		assert.equal((await get("bytes=7-")).text, "789");
+		assert.equal((await get("bytes=10-")).status, 416);
+
+		const whole = await b.go(`/api/recordings/${id}/mix`);
+		assert.equal(whole.headers.get("accept-ranges"), "bytes");
+		assert.equal(
+			whole.headers.get("content-disposition"),
+			"attachment; filename=\"1-7 B_ro_Ops 2026-10-01 1900z.ogg\"; filename*=UTF-8''1-7%20B%C3%BCro_Ops%202026-10-01%201900z.ogg",
+		);
+	});
+
+	it("stops reading when the browser leaves a download", {
+		skip: process.platform !== "linux" && "reads /proc",
+	}, async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record();
+		const dir = s.folder(id);
+		for (const path of [mixPath(dir), trackPath(dir, ann.id)])
+			truncateSync(path, 2 ** 28);
+		await s.db.update(recordings).set({ shareKey: "k" });
+		const open = () =>
+			readdirSync("/proc/self/fd").filter((fd) => {
+				try {
+					return readlinkSync(`/proc/self/fd/${fd}`).startsWith(dir);
+				} catch {
+					return false;
+				}
+			}).length;
+		for (const file of ["mix", "tracks"]) {
+			const leave = new AbortController();
+			const res = await fetch(`${s.origin}/api/shared/${file}?key=k`, leave);
+			await res.body?.getReader().read();
+			assert.equal(open(), 1, file);
+			leave.abort();
+			for (let i = 0; i < 200 && open(); i++)
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			assert.equal(open(), 0, file);
+		}
+	});
+
+	it("deletes a recording for its starter, but not while it runs or its files are built", async (t) => {
+		const s = await recordingScene(t);
+		const info = t.mock.method(log, "info", () => {});
+		const id = await s.record({ files: "building", stoppedAt: null });
+		const b = await s.signedIn(member);
+		const remove = () => b.go(`/api/recordings/${id}`, { method: "DELETE" });
+		const refusals = [];
+		refusals.push(await remove());
+		await s.db.update(recordings).set({ stoppedAt });
+		refusals.push(await remove());
+		assert.deepEqual(
+			refusals.map((res) => [res.status, res.json()]),
+			[
+				[409, { refused: "running" }],
+				[409, { refused: "building" }],
+			],
+		);
+		assert.ok(existsSync(s.folder(id)));
+
+		await s.db.update(recordings).set({ files: "ready" });
+		const forged = await b.go(`/api/recordings/${id}`, {
+			method: "DELETE",
+			headers: { "Sec-Fetch-Site": "cross-site" },
+		});
+		assert.equal(forged.status, 403);
+		assert.deepEqual((await remove()).json(), { deleted: id });
+		assert.deepEqual(await s.rows(), []);
+		assert.ok(!existsSync(s.folder(id)));
+		const told = info.mock.calls.filter(
+			({ arguments: [msg] }: { arguments: unknown[] }) =>
+				msg === "recording_deleted",
+		);
+		assert.equal(told.length, 1);
+		assert.partialDeepStrictEqual(told[0]?.arguments, [
+			"recording_deleted",
+			{ recording_id: id, forum_user_id: member.user_id },
+		]);
+	});
+
+	it("shares a recording by a link that needs no sign-in, until it is turned off or the recording is gone", async (t) => {
+		const s = await recordingScene(t);
+		const logged = (["info", "warn", "error"] as const).map((level) =>
+			t.mock.method(log, level, () => {}),
+		);
+		const id = await s.record();
+		const b = await s.signedIn(member);
+		const share = async (method = "POST") =>
+			(await b.go(`/api/recordings/${id}/share`, { method })).json().shareKey;
+		const visitor = s.browser();
+		const open = (key: string, file = "") =>
+			visitor.go(`/api/shared${file}?key=${key}`);
+		const wrong = await open("wrong");
+		assert.equal(wrong.status, 404);
+		const isWrong = async (key: string) => {
+			for (const file of ["", "/mix", "/tracks"]) {
+				const answer = await open(key, file);
+				assert.deepEqual([answer.status, answer.text], [404, wrong.text]);
+			}
+		};
+		await isWrong("");
+
+		const key = await share();
+		assert.ok(Buffer.from(key, "base64url").length >= 16);
+		assert.equal(await share(), key);
+		const page = await open(key);
+		assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+		assert.equal(page.cache, "no-store");
+		const zip = await open(key, "/tracks");
+		assert.deepEqual(page.json(), {
+			channelName: "1-7 Büro/Ops",
+			startedAt: startedAt.toISOString(),
+			stoppedAt: stoppedAt.toISOString(),
+			lengthMs: 90 * 60_000,
+			keptUntil: "2026-10-31T20:30:00.000Z",
+			mixBytes: mixed.length,
+			tracksBytes: zip.bytes.length,
+		});
+		// The info file holds Discord IDs.
+		assert.deepEqual(Object.keys(unzipped(t, zip.bytes)), [`${ann.name}.ogg`]);
+		assert.equal((await open(key, "/mix")).text, mixed);
+
+		assert.equal(await share("DELETE"), null);
+		await isWrong(key);
+		const next = await share();
+		assert.notEqual(next, key);
+		await isWrong(key);
+		assert.equal((await open(next)).status, 200);
+		await b.go(`/api/recordings/${id}`, { method: "DELETE" });
+		await isWrong(next);
+
+		const lines = JSON.stringify(
+			logged.flatMap((level) => level.mock.calls.map((c) => c.arguments)),
+		);
+		assert.ok(!lines.includes(key) && !lines.includes(next));
+	});
+
+	it("shares nothing before there are files to download", async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record({ files: "building", stoppedAt: null });
+		const b = await s.signedIn(member);
+		const res = await b.go(`/api/recordings/${id}/share`, { method: "POST" });
+		assert.equal(res.status, 409);
+		assert.deepEqual(res.json(), { refused: "building" });
+		assert.equal((await s.rows())[0]?.shareKey, null);
 	});
 });
