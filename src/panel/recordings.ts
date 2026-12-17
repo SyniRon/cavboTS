@@ -325,7 +325,13 @@ export function sharedApi(db: Database, deps: RecordingsDeps) {
 				sql`encode(sha256(convert_to(${recordings.shareKey}, 'UTF8')), 'hex') = ${hash}`,
 			);
 		if (!row) return c.json({}, 404);
-		c.set("recording", row);
+		// A speaker whose name the bot never learned is stored under their
+		// Discord ID.
+		const speakers = row.speakers.map(({ id, name }) => ({
+			id,
+			name: name === id ? "Unknown speaker" : name,
+		}));
+		c.set("recording", { ...row, speakers });
 		await next();
 	});
 
@@ -335,14 +341,17 @@ export function sharedApi(db: Database, deps: RecordingsDeps) {
 	return (
 		new Hono()
 			.use(unkept)
-			// Names no speaker, no member and no Discord ID.
+			// Anyone with the link reads this. It holds no Discord ID.
 			.get("/", key, withShared, async (c) => {
 				const row = c.var.recording;
 				const { mix, tracks } = await downloads(row);
 				return c.json(
 					{
 						channelName: row.channelName,
+						starterName: row.starterName,
 						...timesOf(row),
+						ended: row.ended,
+						speakers: row.speakers.map(({ name }) => name),
 						mixBytes: mix?.bytes ?? null,
 						tracksBytes: tracks?.bytes ?? null,
 					},

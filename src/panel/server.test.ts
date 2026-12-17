@@ -1498,7 +1498,9 @@ describe("the Recordings API", () => {
 		const logged = (["info", "warn", "error"] as const).map((level) =>
 			t.mock.method(log, level, () => {}),
 		);
-		const id = await s.record();
+		// The name of one the bot never learned is their Discord ID.
+		const unnamed = ["802", "803"].map((id) => ({ id, name: id }));
+		const id = await s.record({}, [ann, ...unnamed]);
 		const b = await s.signedIn(member);
 		const share = async (method = "POST") =>
 			(await b.go(`/api/recordings/${id}/share`, { method })).json().shareKey;
@@ -1524,15 +1526,22 @@ describe("the Recordings API", () => {
 		const zip = await open(key, "/tracks");
 		assert.deepEqual(page.json(), {
 			channelName: "1-7 Büro/Ops",
+			starterName: "CPL.Sample.B",
 			startedAt: startedAt.toISOString(),
 			stoppedAt: stoppedAt.toISOString(),
 			lengthMs: 90 * 60_000,
 			keptUntil: "2026-10-31T20:30:00.000Z",
+			ended: "empty",
+			speakers: [ann.name, "Unknown speaker", "Unknown speaker"],
 			mixBytes: mixed.length,
 			tracksBytes: zip.bytes.length,
 		});
 		// The info file holds Discord IDs.
-		assert.deepEqual(Object.keys(unzipped(t, zip.bytes)), [`${ann.name}.ogg`]);
+		assert.deepEqual(unzipped(t, zip.bytes), {
+			[`${ann.name}.ogg`]: `track of ${ann.id}`,
+			"Unknown speaker.ogg": "track of 802",
+			"Unknown speaker (2).ogg": "track of 803",
+		});
 		assert.equal((await open(key, "/mix")).text, mixed);
 
 		assert.equal(await share("DELETE"), null);
