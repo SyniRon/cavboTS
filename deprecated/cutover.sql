@@ -4,11 +4,24 @@
 --
 -- The commands use docker-compose.yml's service names.
 --
--- 1. Stop the Go bot, which ends its open voice sessions.
--- 2. Make the new tables with the TypeScript bot's image, without starting it:
+-- 1. Tell the starters of old recordings to download what they want to keep,
+--    from the Go bot's Recordings page. The copy leaves recordings out, and
+--    step 6 deletes them.
+-- 2. Wait until no recording is running, since step 3 would end it. Then this
+--    prints {"recording":false}:
+--    curl https://cavbot2.7cav.us/recording-status
+-- 3. Stop the Go bot, which ends its open voice sessions.
+-- 4. Make the new tables with the TypeScript bot's image, without starting it:
 --    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
--- 3. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
--- 4. Start the TypeScript bot.
+-- 5. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
+-- 6. Empty the recordings volume and give it to the image's user. This deletes
+--    every file of every recording the Go bot made, and nothing brings them
+--    back:
+--    docker compose run --rm --no-deps --user root cavbot2 sh -c 'find /recordings -mindepth 1 -delete && chown node: /recordings'
+--    The volume belongs to root, as the Go bot ran as root, so this bot can't
+--    write to it. Both bots also name a recording's folder by its ID from 1,
+--    so a new recording would land among an old one's files.
+-- 7. Start the TypeScript bot.
 --
 -- Rows keep their Go IDs, except the change log's. A warning notice's Remove
 -- button names its warning by ID, and hub change logs name their hub.
@@ -41,6 +54,9 @@ from public.rank_roles;
 
 insert into bot.ao_roles (role_ids, version)
 select role_ids, version from public.ao_roles;
+
+insert into bot.recording_roles (role_ids, version)
+select role_ids, version from public.recording_roles;
 
 insert into bot.foxhole_group (group_id, version)
 select foxhole_group_id, version from public.forum_groups;
@@ -75,6 +91,7 @@ select hub_id, forum_user_id, forum_username, at,
     when 'warning_immune_roles' then 'immune_roles'
     when 'rank_roles' then 'rank_roles'
     when 'ao_roles' then 'ao_roles'
+    when 'recording_roles' then 'recording_roles'
     when 'forum_groups' then forum_groups_field
     else action || '_hub'
   end,
@@ -91,7 +108,7 @@ select hub_id, forum_user_id, forum_username, at,
 from public.change_log
 left join lateral jsonb_object_keys(diff) as forum_groups_field on action = 'forum_groups'
 where action in ('create', 'register', 'update', 'remove', 'moderators', 'warning_immune_roles', 'rank_roles',
-  'ao_roles', 'forum_groups')
+  'ao_roles', 'recording_roles', 'forum_groups')
 order by id, forum_groups_field;
 
 -- Foxhole. The Go column approved holds the External approval.

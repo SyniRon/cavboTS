@@ -22,7 +22,7 @@ Node 26 runs the bot's `.ts` files directly (type stripping), with no build step
 
 ## Required environment variables
 
-`DISCORD_TOKEN`, `GUILD_ID`, `BEARER` (the 7Cav API token) and `BOT_DB_DSN` (the bot's Postgres), read in `src/env.ts`. See `.env.example`. `pnpm test` reads placeholders from `.env.test`.
+`DISCORD_TOKEN`, `GUILD_ID`, `BEARER` (the 7Cav API token) and `BOT_DB_DSN` (the bot's Postgres), read in `src/env.ts`. See `.env.example`. Voice recording is off unless `RECORDER_TOKENS` is set, and its files go to `RECORDINGS_DIR`. `pnpm test` reads placeholders from `.env.test`.
 
 ## Architecture
 

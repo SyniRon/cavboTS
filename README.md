@@ -74,6 +74,44 @@ pnpm test    # tests (*.test.ts next to the code they test)
 pnpm fix     # format and apply safe lint fixes
 ```
 
+## Set up voice recording
+
+A recorder is the account that joins a voice channel to record it. Each
+recorder records one channel at a time, so add one for each channel you want to
+record at once.
+
+1. In the Discord Developer Portal, make an application with a bot for the
+   recorder. Leave every privileged intent off. Invite it to the server with
+   the `bot` scope and the Administrator permission, so it can join any
+   channel.
+2. Put its bot token in `RECORDER_TOKENS`. Separate more than one with commas.
+3. Recordings go to `RECORDINGS_DIR`. `docker-compose.yml` sets it to the
+   `cavbot2_recordings` volume. Outside Docker it is `./recordings` unless you
+   set it, and the bot needs `ffmpeg` on its `PATH` for the mix.
+4. Restart the bot. It logs `recorder_ready` for each recorder, or
+   `recorder_login_failed` for a bad token.
+5. In Discord, open Server Settings > Integrations, choose the bot, and allow
+   `/record` for the roles that may use it.
+6. On the panel's Settings page, choose those roles under **Voice recording**
+   too. Until you do, nobody can record.
+
+### When a recording stops by itself
+
+The notice in the channel's chat says why. The bot keeps what it recorded
+until then, so run `/record start` again to go on. If it keeps happening:
+
+- **Nothing was heard in the first minute.** Nobody talked, or everyone was
+  muted. If people did talk, look for `voice_dropped` and
+  `voice_encryption_restarted` in the log.
+- **The connection was lost, the voice server could not be found, or the
+  encryption kept failing.** The fault is between the host and Discord. Set
+  another region on the voice channel and try again. Each `voice_dropped` line
+  in the log has a cause.
+- **The disk is almost full.** Less than 1 GiB is free where `RECORDINGS_DIR`
+  is.
+- **The audio could not be saved.** The disk is full, or the bot can't write to
+  `RECORDINGS_DIR`. The `capture_failed` line in the log says which.
+
 ## Run with Docker
 
 ```bash

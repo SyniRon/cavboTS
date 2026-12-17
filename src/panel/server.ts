@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type } from "arktype";
+import { isNull } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -12,6 +13,7 @@ import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { validator } from "hono/validator";
 import type { Database } from "../db/index.ts";
+import { recordings } from "../db/schema.ts";
 import type { PanelConfig } from "../env.ts";
 import {
 	foxholeGroupChanges,
@@ -533,7 +535,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 export type PanelApi = ReturnType<typeof panelApi>;
 
 export function panelApp(deps: PanelDeps) {
-	const { config } = deps;
+	const { config, db } = deps;
 	const sessions = createSessions(deps.now ?? Date.now);
 	const forum = forumClient(config, deps.fetch ?? fetch);
 
@@ -546,6 +548,17 @@ export function panelApp(deps: PanelDeps) {
 
 	app.route("/api", panelApi(deps, sessions, forum));
 	app.all("/api/*", (c) => c.json({}, 404));
+
+	// A deploy waits while this says true
+	// (.github/scripts/wait-for-recordings.sh). It needs no sign-in, so it names
+	// no channel and no member. A recording a restart cut short counts until the
+	// next start closes it.
+	app.get("/recording-status", async (c) =>
+		c.json({
+			recording:
+				(await db.$count(recordings, isNull(recordings.stoppedAt))) > 0,
+		}),
+	);
 
 	app.post("/auth/start", async (c) => {
 		const form = new URLSearchParams(await c.req.text());

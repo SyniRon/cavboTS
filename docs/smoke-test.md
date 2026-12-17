@@ -61,19 +61,11 @@ the run, `up` names it, and `go run ./tools/smoke down` stops it from
 anywhere. Start every bot through the tool, so the lock covers it.
 `go run ./tools/smoke help` lists the commands and flags.
 
-The ready block's `recorders` line counts the recorders that connected. A
-check needs one for each channel it records at the same time. The `mixes`
-line says whether the bot can build a mix. When your list has a recording
-check and those lines say it can't run, set up what the first-run note under
-"When `up` fails" lists, then `down` and `up` again. If you can't,
-write the check down as unreachable, with the line as its reason.
-`go run ./tools/smoke status` shows the same lines while the run is up, with
-the recorders counted so far. A recorder whose first login failed counts once
-it logs in, and one that logs back in after a cut short still counts once.
-`status` stops counting a recorder once Discord refuses its token as it logs
-back in, and names it as out. It stays out until you reset the token and run
-`down` and `up`. The README's troubleshooting row for
-`Discord refused the recorder's token` says how to reset it.
+A recording check needs one recorder for each channel it records at the same
+time. The bot logs `recorder_ready` for each one that logged in. If a
+recorder is missing, set up what the first-run note under "When `up` fails"
+lists, then `down` and `up` again. If you can't, write the check down as
+unreachable, with the reason.
 
 Done when `up` prints `ready` and the build, such as `smoke-09dccef`, and
 every recording check on your list can run or has its reason.
@@ -145,70 +137,22 @@ fixtures, such as roles and nicknames, and to read results from roles, the
 audit log and the registered commands. Write down each fixture as you make it,
 for step 5.
 
-**Unreachable voice servers.** A recording check that needs the recorder cut
-off from its call's voice server starts the run with `go run ./tools/smoke up
---env SMOKE_VOICE_DNS_FAIL_FILE=/tmp/cavbot2-voice-dns-fail`. While that file
-exists, every lookup a recorder makes of a voice server answers "no such
-host", from the host's resolver and the zone's nameservers alike. A join fails then
-too, so create the file only once the recording runs, then move the call with
-`smoke api`. Remove the file to let the recorder reach the server, and before
-`down`, so the next run with the flag doesn't start cut off.
-
-**Dropped voice connections.** A recording check that needs the recorder's
-voice connection to drop mid-recording starts the run with `go run
-./tools/smoke up --env SMOKE_VOICE_DROP_FILE=/tmp/cavbot2-voice-drop`. Each
-time that file appears, every voice connection the recorders hold then drops,
-and the bot log gets one "Smoke hook dropping voice connections" WARN line for
-each recorder, however many times it has logged in. The line names the
-recorder by its place in `RECORDER_TOKENS`. A file that says `silent` drops
-them silently, as a network that stops passing traffic, audio included. The
-recorder hears nothing more, and notices 3.5 s after the last datagram reached
-it, before its heartbeat check would. An empty file or any other content
-breaks the voice gateway connections abruptly, which the recorder notices at
-once. Connections made after the file appears stay up, so the recorder can
-rejoin. Only the file's appearance counts, so remove it before the next drop,
-and before `down`.
-
-**Cut UDP path.** A recording check that needs the recorder's audio cut off
-while its voice gateway stays up starts the run with `go run ./tools/smoke up
---env SMOKE_VOICE_UDP_CUT_FILE=/tmp/cavbot2-voice-udp-cut`. Each time that
-file appears, every UDP socket the recorders hold then stops passing traffic
-both ways, and the bot log gets one "Smoke hook cutting voice UDP path" WARN
-line for each recorder. The voice gateway connections stay up, so the voice
-server keeps answering heartbeats. The recorder notices 3.5 s after the last
-datagram reached it, and rejoins on a new socket, which the cut leaves alone.
-Only the file's appearance counts, so remove it before the next cut, and
-before `down`.
-
-**Undecryptable voice frames.** A recording check that needs the recorder to
-get frames it can't decrypt starts the run with `go run ./tools/smoke up --env
-SMOKE_VOICE_DECRYPT_FAIL_FILE=/tmp/cavbot2-voice-decrypt-fail`. While that file
-exists, the recorders' end-to-end encryption refuses every frame. The bot log
-gets a "Smoke hook refusing to decrypt voice frames" WARN, naming the recorder
-by its user ID, at the first frame it refuses. Once a member has talked for
-about 3.5 s with the file there, the recorder opens a fresh voice connection
-and starts a `nothing_decrypted` gap, dated from when the member started
-talking. Leave the file in place, and the bot cuts the recording short 10 s
-after that. To see a short gap instead, remove the file about 5 s after the
-member starts talking, and have them keep talking. The first frame that
-decrypts ends the gap. Remove the file before `down` too.
-
-**Hung recorder leaves.** A recording check that needs a recorder's leave to
-hang starts the run with `go run ./tools/smoke up --env
-SMOKE_VOICE_LEAVE_HANG_FILE=/tmp/cavbot2-voice-leave-hang`. While that file
-exists, every recorder leave waits instead of taking the recorder out of the
-call. A stop gives up on the leave after 5 s, the bot log gets a "Recorder
-leave timed out, going on without it" WARN, and the recorder logs out and back
-in. Joins never wait on the file, so a start during the hang waits only for
-that login. Remove the file to let held leaves go on, and before `down`.
+**Recording faults.** Discord itself makes the faults a pass can reach. To
+move the call to another voice server, set the channel's region with
+`go run ./tools/smoke api PATCH /channels/<id> '{"rtc_region":"rotterdam"}'`.
+The notice then says the recorder reconnected. Set the region back to `null`
+for step 5. To deafen, move or disconnect the recorder, use its right-click
+menu. No hook breaks a recorder's connection or its encryption, so write such
+a check down as unreachable. `src/recording/recorder.test.ts` covers those
+faults.
 
 **Cav members.** The test guild has none of the rank roles the code holds for
 production, so no test account counts as a Cav member until a panel admin sets
-a rank role. A check that needs a Cav member, such as owning a spawned channel
-or running `/record start`, starts on the Settings page. Sign in as the panel
-admin and give one rank, such as SGT, a test guild role. Clear the ranks whose
-roles show as not in the server, then save. Give the test account that role
-with `smoke api`, and write the grant down as a fixture. The smoke database
+a rank role. A check that needs a Cav member, such as owning a spawned channel,
+starts on the Settings page. Sign in as the panel admin and give one rank, such
+as SGT, a test guild role. Clear the ranks whose roles show as not in the
+server, then save. Give the test account that role with `smoke api`, and write
+the grant down as a fixture. The smoke database
 keeps the rank roles between runs, so look at the Settings page before you set
 them again. Until you clear those ranks, every start logs a "Rank roles
 missing from the guild" capture. Expect it on the test guild. The Discharged
@@ -286,9 +230,11 @@ also need:
 
 - A recorder application invited to the test guild, with its token in
   `RECORDER_TOKENS`. The README's
-  [Recorder applications](../README.md#recorder-applications) section sets one
-  up.
+  [Set up voice recording](../README.md#set-up-voice-recording) section sets
+  one up.
 - A second recorder, for checks that record two channels at once.
+- A recording role, set on the Settings page and given to the account that runs
+  `/record`.
 - ffmpeg with the libopus encoder on the `PATH` the bot starts with.
   `ffmpeg -hide_banner -encoders | grep libopus` shows whether a build has it.
   `up --env PATH=<dir>:$PATH` points the bot at one in `<dir>`.
