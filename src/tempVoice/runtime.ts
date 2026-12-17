@@ -59,6 +59,8 @@ export type VoiceGuild = {
 export type VoiceDiscord = {
 	// Undefined while the guild is unavailable, when the cache confirms nothing.
 	guild(): VoiceGuild | undefined;
+	// Temp VC takes no notice of a recorder (GLOSSARY.md).
+	isRecorder(userId: string): boolean;
 	// Returns the new channel's ID, with the channel in the cache. With no
 	// permissionsFrom, Discord copies the category's permissions.
 	create(channel: {
@@ -323,12 +325,16 @@ export function createTempVoice(
 	const inChannel = (memberId: string, channelId: string) =>
 		discord.guild()?.voiceStates.cache.get(memberId)?.channelId === channelId;
 
-	// Undefined while the guild is unavailable, which never reads as empty.
-	const occupied = (channelId: string) =>
+	// Everyone in voice but the recorders.
+	const inVoice = () =>
 		discord
 			.guild()
-			?.voiceStates.cache.values()
-			.some((state) => state.channelId === channelId);
+			?.voiceStates.cache.entries()
+			.filter(([id]) => !discord.isRecorder(id));
+
+	// Undefined while the guild is unavailable, which never reads as empty.
+	const occupied = (channelId: string) =>
+		inVoice()?.some(([, state]) => state.channelId === channelId);
 
 	// The smallest number that no channel of the hub has.
 	function nextNumber(hubId: number) {
@@ -408,11 +414,12 @@ export function createTempVoice(
 		{ ownerId, arriving, wait }: SpawnedChannel,
 		ranksSaved = false,
 	) {
-		const states = discord.guild()?.voiceStates.cache;
+		const states = inVoice();
 		if (!states) return ownerId;
-		const inside = [...states]
+		const inside = states
 			.filter(([id, state]) => state.channelId === channelId || id === arriving)
-			.map(([id]) => id);
+			.map(([id]) => id)
+			.toArray();
 		// An empty channel is about to go, unless it waits out a delete delay.
 		if (!inside.length) return wait ? null : ownerId;
 		const cavMembers = inside.filter((id) => ladder.cavMember(rolesOf(id)));
@@ -883,7 +890,7 @@ export function createTempVoice(
 		});
 
 	const inside = (channelId: string) =>
-		[...(discord.guild()?.voiceStates.cache ?? [])]
+		[...(inVoice() ?? [])]
 			.filter(([, state]) => state.channelId === channelId)
 			.map(([id]) => id);
 
@@ -1192,10 +1199,9 @@ export function createTempVoice(
 		// The voice events between two gateway sessions are lost, so each new
 		// session sweeps.
 		guildAvailable() {
-			const states = discord.guild()?.voiceStates.cache ?? new Map();
 			unseenJoins = new Set(
-				[...states].flatMap(([memberId, { channelId }]) =>
-					hubs.has(channelId) ? [memberId] : [],
+				[...(inVoice() ?? [])].flatMap(([memberId, { channelId }]) =>
+					channelId && hubs.has(channelId) ? [memberId] : [],
 				),
 			);
 			// A member no longer in a hub has moved, and the event was lost.
@@ -1210,6 +1216,7 @@ export function createTempVoice(
 			from: string | null,
 			to: string | null,
 		) {
+			if (discord.isRecorder(memberId)) return;
 			const unseen = unseenJoins.delete(memberId);
 			// discord.js forgets the voice state of a member who leaves the server.
 			// Their voice event can come after that, and then names no channel.

@@ -166,12 +166,18 @@ importers:
 
   .:
     dependencies:
+      '@discordjs/voice':
+        specifier: 1.0.0-dev.1797379334-5f90d922d
+        version: 1.0.0-dev.1797379334-5f90d922d
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@5.0.2)
       '@sentry/node':
         specifier: ^11.27.0
         version: 11.27.0
+      '@snazzah/davey':
+        specifier: 0.2.1
+        version: 0.2.1
       arktype:
         specifier: 3.0.6
         version: 3.0.6
@@ -336,12 +342,25 @@ packages:
     resolution: {integrity: sha512-3LKP7F2+atl9vJFhaBjn4nOaSWahZ/yWjOvA4e5pnXkt2qyXRCHLxoBQy81GFtLGCq7K9lPm9R517M1U+/90Qg==}
     engines: {node: '>=18'}
 
+  '@discordjs/voice@1.0.0-dev.1797379334-5f90d922d':
+    resolution: {integrity: sha512-DBh+WyBHyqdMRALWlxz8aiwkgGUNYN7bIqL+cB+eVeMFE0gJDGo+Xp4GPZuEO3ems9vlVAvJOCrHxxnx+uz5tA==}
+    engines: {node: '>=24.17.0'}
+
   '@discordjs/ws@1.2.3':
     resolution: {integrity: sha512-wPlQDxEmlDg5IxhJPuxXr3Vy9AjYq5xCvFWGJyD7w7Np8ZGu+Mc+97LCoEc/+AYCo2IDpKioiH0/c/mj5ZR9Uw==}
     engines: {node: '>=16.11.0'}
 
   '@electric-sql/pglite@0.6.3':
     resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
+
+  '@emnapi/core@1.11.3':
+    resolution: {integrity: sha512-zLpS5asjEb7lq8jYLq37N6XKaE41DIexlY1rF/z4/tIl3wo13Sqm28fRyfIsKZD+NZ8mM5RoKkpW/rBcuoSZSg==}
+
+  '@emnapi/runtime@1.11.3':
+    resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
+
+  '@emnapi/wasi-threads@1.2.3':
+    resolution: {integrity: sha512-ELEBe8PsLvvJ6QMr0zLt8ffvOHW/dc1m3CEzNMg7aJUv3bMaoDtw2TXyDAwkYBuroxxuHEwhRTLJSe5sya547g==}
 
   '@floating-ui/core@1.8.0':
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -401,6 +420,13 @@ packages:
     resolution: {integrity: sha512-noGmLp+t7TGoYGsOBYgdmpf319OnQSZoAmTVGIn2cFZICQwlmBujO7J3xsuKa6k+9nsI0tiFQwF/YecqF4ISow==}
     peerDependencies:
       react: ^19.2.0
+
+  '@napi-rs/wasm-runtime@1.3.0':
+    resolution: {integrity: sha512-S3gO1nTb64lybyfaHQ4MCRqCvNK34ikSCjkd56vZfSYbOpAHJ+C8Word1j98tZ2J0U8Ao8tG/d4uhSusnNbjNA==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    peerDependencies:
+      '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
+      '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
 
   '@opentelemetry/api@1.10.0':
     resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
@@ -688,6 +714,97 @@ packages:
     resolution: {integrity: sha512-FEEO30qQ9LmlJyVEuiLBsVAW59/KNBprnS8WZ12BuAr6LFpm1CrNPCl0PYR2cqnu4RL2esQ9tbKoCDQIPDfhIQ==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
+  '@snazzah/davey-android-arm-eabi@0.2.1':
+    resolution: {integrity: sha512-LLzP595NbEEBgRgUGkKD5OtTyr09z/TehfA8w/4nCfHir+1kvMLm//fSgczniOaJC/U9QPPwsVPxEXZy3EYtxA==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [android]
+
+  '@snazzah/davey-android-arm64@0.2.1':
+    resolution: {integrity: sha512-T7cj1ylba+P3DlvSG6TownRWCR/sk08T/uSI3wshf0Clbv7usNFPbKxpWvOi16tudtvjtw9baQ5Ccjbl7V+qWA==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [android]
+
+  '@snazzah/davey-darwin-arm64@0.2.1':
+    resolution: {integrity: sha512-8zqAcJ035RxbI3Q1ET60boOoQldCZv4HEZN4gWquHqRhPhENrB9dUnt1ouxgxA5Ip7GWhHVbRR1+kgaLBON7Kg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@snazzah/davey-darwin-x64@0.2.1':
+    resolution: {integrity: sha512-jfEqKelGGK7Ee7wJVHMF5J1gidbrCvw8ZfJfYu9jfXQzKGbkIpj9izh2qjb5RljTMF5XJ1pa6XJTZ6AJbFeh2Q==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@snazzah/davey-freebsd-x64@0.2.1':
+    resolution: {integrity: sha512-gMufdm10LYutHNyQOTPifvjFI1jlko3qyFl1dGJ/DIPKqaD+8TRnAWbd+rLETw56LxwSvMG+5uqKChphx0Rcsg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@snazzah/davey-linux-arm-gnueabihf@0.2.1':
+    resolution: {integrity: sha512-ZaUojFi9DWmRiy5ppd8lUI3+dA49Rale4odhMr6Eie5NBQGJwReJK+w1wz3DyNxlF6PUDzUknl/9y19O0FjApg==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [linux]
+
+  '@snazzah/davey-linux-arm64-gnu@0.2.1':
+    resolution: {integrity: sha512-0ofq5+00P0PeH207vWmTr9XKdI+Gqfshf/dLCQgZ+7saMZHrHHS9Cz2XZDmvcd/SmB8x7aFWU/06twJwjm63Tg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@snazzah/davey-linux-arm64-musl@0.2.1':
+    resolution: {integrity: sha512-Ttbs8/BHD+h9Goi4CkFf1kiuIfoMGL108uvfxsdAVzoZRhDD7q6KCJ9JFXpJcYlcKzhVhNAeJbWQn6vs2tZ54A==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@snazzah/davey-linux-x64-gnu@0.2.1':
+    resolution: {integrity: sha512-fjNQtvxhLiBjEmrvfs0ybkxts8/HQSVZ5HN0ArukfRX4oR7ULGF6kXuBxbEmprYiqDRIBd4ZR4KFA1kZJdi9Hw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@snazzah/davey-linux-x64-musl@0.2.1':
+    resolution: {integrity: sha512-xXgRGQDNECA7clxwYu1THUpW3CHusJ2F4o/ebbb+fYPAZfR0/fmaMTgRfHXunAfp4ZEl+u6c+0SbTLKY6nCEYQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@snazzah/davey-wasm32-wasi@0.2.1':
+    resolution: {integrity: sha512-dhgJ6c8gmWEFKsYt+fRefleeYn291VtYkQ2a2sjxgaS4PR6+8+oJbaWnOqwTqo6ebBo7ukzC8hObLA1UBzFgyQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
+
+  '@snazzah/davey-win32-arm64-msvc@0.2.1':
+    resolution: {integrity: sha512-/5BOK2gmrRUzOSGe0e084+90IxRhrk2OAARRZXDWa4iAe9IsPFBUFd0YMgx/ZTrcqMnq8VpGV1AMuTAEaqaE8A==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@snazzah/davey-win32-ia32-msvc@0.2.1':
+    resolution: {integrity: sha512-CPx3EvqCzpn4ttc8S48B46npDHHhSictsnKPyiCs1XtXLFjJQnsWSqg7JYNB5TBtuavtfwVAd52y9JuJtenLDA==}
+    engines: {node: '>= 10'}
+    cpu: [ia32]
+    os: [win32]
+
+  '@snazzah/davey-win32-x64-msvc@0.2.1':
+    resolution: {integrity: sha512-4LdXfVc7SyzsqatfumQFV/iRGSqxUndVKBoVg1bT1BD3WNRNRJT9CwVgwpVKbuACN9P6zhpUFQGYaX/k1AZP3g==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@snazzah/davey@0.2.1':
+    resolution: {integrity: sha512-vUQU6RrJHljccHGnAnzfAJjYFVTD3QPUCaeNKfqIzvwUDwk9NFeTAoediceYVbZKL1R8UrO6F9P1FsPbPnNhEA==}
+    engines: {node: '>= 10'}
+
   '@tanstack/history@1.162.5':
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
@@ -727,6 +844,9 @@ packages:
 
   '@tanstack/store@0.11.3':
     resolution: {integrity: sha512-/Mt3h2Qe67HmRMc5SJ+8jM2Fp7O4fBbwOlS0ujUvx34KgAvkvdLSHrJatv0PJG5fbvlDsACTawMMY4ptCpVI8w==}
+
+  '@tybys/wasm-util@0.10.5':
+    resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -913,6 +1033,9 @@ packages:
 
   discord-api-types@0.38.62:
     resolution: {integrity: sha512-HaBNBR5/IexJZg4Cvehcvf4jJ1d/0eXkPz0B+qeDTDcgG8t3UAqzRq2Ve9FaJbSbGPHliAAYMEwakSOB0fM79Q==}
+
+  discord-api-types@0.38.64:
+    resolution: {integrity: sha512-86cY141WU4rnn8sa0wBrfth/p3k5fIxUSu4qAMD1R0gzDWlBfDGEhxT/mk7x4HXQ0SLSp8qpuYebbP6rUgydGg==}
 
   discord.js@14.28.1:
     resolution: {integrity: sha512-Je5OcqgurnIUQK4vR+gQnmzOf/lNQsD6d/UkV8ZOj+bFa5zJXPyiGXlbywp2EagwshVT18y7YNQNSRd3FjYkDw==}
@@ -1260,6 +1383,23 @@ packages:
     resolution: {integrity: sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w==}
     engines: {node: '>=18'}
 
+  prism-media@1.3.5:
+    resolution: {integrity: sha512-IQdl0Q01m4LrkN1EGIE9lphov5Hy7WWlH6ulf5QdGePLlPas9p2mhgddTEHrlaXYjjFToM1/rWuwF37VF4taaA==}
+    peerDependencies:
+      '@discordjs/opus': '>=0.8.0 <1.0.0'
+      ffmpeg-static: ^5.0.2 || ^4.2.7 || ^3.0.0 || ^2.4.0
+      node-opus: ^0.3.3
+      opusscript: ^0.0.8
+    peerDependenciesMeta:
+      '@discordjs/opus':
+        optional: true
+      ffmpeg-static:
+        optional: true
+      node-opus:
+        optional: true
+      opusscript:
+        optional: true
+
   prop-types@15.8.1:
     resolution: {integrity: sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==}
 
@@ -1538,6 +1678,22 @@ snapshots:
     dependencies:
       discord-api-types: 0.38.62
 
+  '@discordjs/voice@1.0.0-dev.1797379334-5f90d922d':
+    dependencies:
+      '@snazzah/davey': 0.2.1
+      '@types/ws': 8.18.2
+      discord-api-types: 0.38.64
+      prism-media: 1.3.5
+      tslib: 2.9.1
+      ws: 8.23.2
+    transitivePeerDependencies:
+      - '@discordjs/opus'
+      - bufferutil
+      - ffmpeg-static
+      - node-opus
+      - opusscript
+      - utf-8-validate
+
   '@discordjs/ws@1.2.3':
     dependencies:
       '@discordjs/collection': 2.1.1
@@ -1554,6 +1710,22 @@ snapshots:
       - utf-8-validate
 
   '@electric-sql/pglite@0.6.3': {}
+
+  '@emnapi/core@1.11.3':
+    dependencies:
+      '@emnapi/wasi-threads': 1.2.3
+      tslib: 2.9.1
+    optional: true
+
+  '@emnapi/runtime@1.11.3':
+    dependencies:
+      tslib: 2.9.1
+    optional: true
+
+  '@emnapi/wasi-threads@1.2.3':
+    dependencies:
+      tslib: 2.9.1
+    optional: true
 
   '@floating-ui/core@1.8.0':
     dependencies:
@@ -1618,6 +1790,13 @@ snapshots:
   '@mantine/store@9.9.1(react@19.3.1)':
     dependencies:
       react: 19.3.1
+
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)':
+    dependencies:
+      '@emnapi/core': 1.11.3
+      '@emnapi/runtime': 1.11.3
+      '@tybys/wasm-util': 0.10.5
+    optional: true
 
   '@opentelemetry/api@1.10.0': {}
 
@@ -1787,6 +1966,69 @@ snapshots:
       '@sentry/conventions': 0.38.0
       '@sentry/core': 11.27.0
 
+  '@snazzah/davey-android-arm-eabi@0.2.1':
+    optional: true
+
+  '@snazzah/davey-android-arm64@0.2.1':
+    optional: true
+
+  '@snazzah/davey-darwin-arm64@0.2.1':
+    optional: true
+
+  '@snazzah/davey-darwin-x64@0.2.1':
+    optional: true
+
+  '@snazzah/davey-freebsd-x64@0.2.1':
+    optional: true
+
+  '@snazzah/davey-linux-arm-gnueabihf@0.2.1':
+    optional: true
+
+  '@snazzah/davey-linux-arm64-gnu@0.2.1':
+    optional: true
+
+  '@snazzah/davey-linux-arm64-musl@0.2.1':
+    optional: true
+
+  '@snazzah/davey-linux-x64-gnu@0.2.1':
+    optional: true
+
+  '@snazzah/davey-linux-x64-musl@0.2.1':
+    optional: true
+
+  '@snazzah/davey-wasm32-wasi@0.2.1':
+    dependencies:
+      '@emnapi/core': 1.11.3
+      '@emnapi/runtime': 1.11.3
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+    optional: true
+
+  '@snazzah/davey-win32-arm64-msvc@0.2.1':
+    optional: true
+
+  '@snazzah/davey-win32-ia32-msvc@0.2.1':
+    optional: true
+
+  '@snazzah/davey-win32-x64-msvc@0.2.1':
+    optional: true
+
+  '@snazzah/davey@0.2.1':
+    optionalDependencies:
+      '@snazzah/davey-android-arm-eabi': 0.2.1
+      '@snazzah/davey-android-arm64': 0.2.1
+      '@snazzah/davey-darwin-arm64': 0.2.1
+      '@snazzah/davey-darwin-x64': 0.2.1
+      '@snazzah/davey-freebsd-x64': 0.2.1
+      '@snazzah/davey-linux-arm-gnueabihf': 0.2.1
+      '@snazzah/davey-linux-arm64-gnu': 0.2.1
+      '@snazzah/davey-linux-arm64-musl': 0.2.1
+      '@snazzah/davey-linux-x64-gnu': 0.2.1
+      '@snazzah/davey-linux-x64-musl': 0.2.1
+      '@snazzah/davey-wasm32-wasi': 0.2.1
+      '@snazzah/davey-win32-arm64-msvc': 0.2.1
+      '@snazzah/davey-win32-ia32-msvc': 0.2.1
+      '@snazzah/davey-win32-x64-msvc': 0.2.1
+
   '@tanstack/history@1.162.5': {}
 
   '@tanstack/query-core@5.108.7': {}
@@ -1826,6 +2068,11 @@ snapshots:
       seroval-plugins: 1.9.0(seroval@1.9.2)
 
   '@tanstack/store@0.11.3': {}
+
+  '@tybys/wasm-util@0.10.5':
+    dependencies:
+      tslib: 2.9.1
+    optional: true
 
   '@types/node@26.6.12':
     dependencies:
@@ -1929,6 +2176,8 @@ snapshots:
   detect-node-es@1.1.0: {}
 
   discord-api-types@0.38.62: {}
+
+  discord-api-types@0.38.64: {}
 
   discord.js@14.28.1:
     dependencies:
@@ -2107,6 +2356,8 @@ snapshots:
       source-map-js: 1.3.0
 
   postgres@4.3.0: {}
+
+  prism-media@1.3.5: {}
 
   prop-types@15.8.1:
     dependencies:

@@ -198,6 +198,7 @@ async function scene(t: TestContext, ...hubFields: HubFields[]) {
 								},
 							}
 						: undefined,
+				isRecorder: (userId) => userId === "recorder",
 				async create(channel) {
 					await before.create?.();
 					created.push(channel);
@@ -1428,6 +1429,26 @@ describe("a lock", () => {
 		assert.deepEqual(await s.letIn("ana", "eli"), { refused: "gone" });
 		assert.deepEqual(await s.rows(), []);
 	});
+});
+
+it("takes no notice of a recorder", async (t) => {
+	const s = await scene(t, { lockingAllowed: true });
+	Object.assign(s.roles, { ana: ["pvt"], ben: [], recorder: ["gen"] });
+	await s.go("recorder", "hub1");
+	assert.deepEqual(s.created, []);
+
+	await s.go("ana", "hub1");
+	await s.lock("ana");
+	await s.go("recorder", "vc1");
+	await s.go("ben", "vc1");
+	await s.runtime.guildAvailable();
+	assert.ok(s.canJoin("ben"));
+	assert.ok(!s.canJoin("recorder"));
+
+	await s.go("ana", null);
+	assert.deepEqual(await s.owners(), { vc1: null });
+	await s.go("ben", null);
+	assert.deepEqual(s.spawned(), []);
 });
 
 it("cuts a long base string so the number fits Discord's limit", () => {
