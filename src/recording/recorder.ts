@@ -27,7 +27,8 @@ export type RecordingEvent =
 
 export type VoiceEvents = {
 	// The connection is down. The library tries to get it back, but only waits
-	// after close 4014, 4021 or 4022, and while the gateway is offline.
+	// after close 4014, 4021 or 4022, while the gateway is offline, and while
+	// the call has no voice server.
 	dropped(cause: string, resuming: boolean): void;
 	ready(): void;
 	// The library has given the connection up for good.

@@ -15,6 +15,7 @@ import {
 	Client,
 	Events,
 	GatewayIntentBits,
+	GatewayOpcodes,
 	type Guild,
 	Status,
 	type VoiceState,
@@ -82,6 +83,7 @@ async function joinVoice(
 	const player = createAudioPlayer();
 	player.on("error", (err) => log.warn("chime_failed", { ...line, err }));
 	let stopListening = () => {};
+	let unreadable = false;
 	return {
 		listen(events) {
 			let closeCode: number | undefined;
@@ -141,10 +143,12 @@ async function joinVoice(
 							packet,
 						),
 					)
-					// It ends this subscription.
-					.on("error", (err) =>
-						log.warn("voice_packet_unreadable", { ...line, err }),
-					)
+					// It ends this subscription. Only a recording's first is logged.
+					.on("error", (err) => {
+						if (unreadable) return;
+						unreadable = true;
+						log.warn("voice_packet_unreadable", { ...line, err });
+					})
 					// "start" comes only after a pause, so it misses a speaker who goes on.
 					.on("close", () => {
 						if (
@@ -157,14 +161,31 @@ async function joinVoice(
 
 			const tellSelf = ({ channelId, serverDeaf }: VoiceState) =>
 				events.self({ channelId, deaf: serverDeaf ?? false });
+			// The gateway session that this one replaced.
+			let replaced: string | null | undefined;
 			const stateChanged = (_: VoiceState, state: VoiceState) => {
-				if (state.id === me && state.guild.id === guild.id) tellSelf(state);
+				if (state.id !== me || state.guild.id !== guild.id) return;
+				// Discord's doing, not a moderator's.
+				if (!state.channelId && state.sessionId === replaced) return;
+				tellSelf(state);
+			};
+			// Discord takes the recorder out of the channel some 95 s after its
+			// session is replaced, unless the new one joins. A resume keeps the
+			// session, and is no ShardReady.
+			const sessionReplaced = () => {
+				const state = guild.voiceStates.cache.get(me);
+				if (state) tellSelf(state);
+				replaced = state?.sessionId;
+				events.dropped("new_session", false);
+				connection.rejoin(self);
 			};
 
 			stopListening = () => {
+				client.off(Events.ShardReady, sessionReplaced);
 				client.off(Events.VoiceStateUpdate, stateChanged);
 				connection.off("stateChange", changed);
 			};
+			client.on(Events.ShardReady, sessionReplaced);
 			client.on(Events.VoiceStateUpdate, stateChanged);
 			connection.on("stateChange", changed);
 			connection.on("error", (err) => {
@@ -220,6 +241,34 @@ function createRecorder(token: string, place: number) {
 			? found
 			: undefined;
 	};
+
+	// A killed process, or a stop while the gateway was down, leaves the
+	// recorder in its channel.
+	function leaveUnlessBusy() {
+		const here = guild();
+		const channelId = here?.voiceStates.cache.get(accountId(token))?.channelId;
+		if (busy || !here || !channelId) return;
+		log.info("recorder_left_behind", {
+			recorder: place,
+			channel_id: channelId,
+		});
+		// Discord ignores a leave by another gateway session than the one that
+		// joined, so this one joins first.
+		for (const channel_id of [channelId, null])
+			here.shard.send({
+				op: GatewayOpcodes.VoiceStateUpdate,
+				d: {
+					guild_id: here.id,
+					channel_id,
+					self_deaf: false,
+					self_mute: false,
+				},
+			});
+	}
+	client.on(Events.ShardReady, leaveUnlessBusy);
+	client.on(Events.ShardResume, leaveUnlessBusy);
+	// ShardReady can come while the guild is unavailable.
+	client.on(Events.GuildAvailable, leaveUnlessBusy);
 
 	return {
 		id: accountId(token),

@@ -1,10 +1,12 @@
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { escapeMarkdown, userMention } from "discord.js";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import type { Database } from "../db/index.ts";
 import { hubs, recordings } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { readRoleSet, recordingRoles } from "../roleSet.ts";
+import { captureFiles } from "./capture.ts";
 import {
 	deafened,
 	type Ended,
@@ -21,7 +23,7 @@ import type { Recording, RecordingEvent } from "./recorder.ts";
 
 // The recordings (GLOSSARY.md) that run now: who may start and stop one, what
 // stops it by itself, and its notice. The bot shutting down closes a running
-// one's capture and leaves its row open.
+// one's capture and leaves its row open, and the next start closes that.
 
 export type RecordingDiscord = {
 	// The recorders that are free, or undefined when the bot has none set up.
@@ -85,6 +87,7 @@ const leastFree = 2 ** 30;
 const unexpected: ReadonlySet<Ended> = new Set<Ended>([
 	"time_limit",
 	"disk_full",
+	"restart",
 	"connection_lost",
 	"server_not_found",
 	"encryption_failed",
@@ -112,6 +115,17 @@ type Running = Pick<
 	ending?: Promise<void>;
 };
 
+const asRunning = (row: typeof recordings.$inferSelect): Running => ({
+	...row,
+	activity: [],
+	reconnecting: false,
+	deafened: false,
+	ended: false,
+	posted: Promise.resolve(),
+	shown: Promise.resolve(),
+	editWaits: false,
+});
+
 export type StartRefusal =
 	| { refused: "off" | "no_role" | "no_channel" }
 	| {
@@ -137,17 +151,28 @@ export type Stopped = { channelId: string };
 export function createRecordings(
 	db: Database,
 	discord: RecordingDiscord,
-	{ dir, panelUrl }: { dir: string; panelUrl?: string },
+	{
+		dir,
+		panelUrl,
+		build,
+	}: {
+		dir: string;
+		panelUrl?: string;
+		// Builds a stopped recording's files.
+		build(recordingId: number): unknown;
+	},
 ) {
 	// By channel ID.
 	const running = new Map<string, Running>();
 	// The recorder that each start in progress uses, by channel ID.
 	const starting = new Map<string, string>();
+	// What the last process left open, until the guild is there to tell.
+	let cutShort: Running[] = [];
 
-	function note(r: Running, what: string) {
+	function note(r: Running, what: string, at?: Date) {
 		// What the recorder tells before start() has it is at the very start.
-		const at = r.capture ? Date.now() - +r.startedAt : 0;
-		r.activity.push(`\`${timemark(at)}\` ${what}`);
+		const when = at ?? (r.capture ? new Date() : r.startedAt);
+		r.activity.push(`\`${timemark(+when - +r.startedAt)}\` ${what}`);
 	}
 
 	const textOf = (r: Running) =>
@@ -228,6 +253,9 @@ export function createRecordings(
 		clearTimeout(r.timeLimit);
 		clearInterval(r.diskCheck);
 		await r.capture?.stop();
+		await finish(r, ended, new Date(), by);
+	}
+	async function finish(r: Running, ended: Ended, at: Date, by?: string) {
 		log.info("recording_finished", {
 			recording_id: r.id,
 			channel_id: r.channelId,
@@ -236,10 +264,12 @@ export function createRecordings(
 		});
 		await db
 			.update(recordings)
-			.set({ stoppedAt: new Date(), ended })
+			.set({ stoppedAt: at, ended })
 			.where(eq(recordings.id, r.id))
-			.catch((err: unknown) =>
-				log.error("recording_not_closed", { recording_id: r.id, err }),
+			.then(
+				() => void build(r.id),
+				(err: unknown) =>
+					log.error("recording_not_closed", { recording_id: r.id, err }),
 			);
 		r.ended = true;
 		note(
@@ -247,13 +277,25 @@ export function createRecordings(
 			ended === "member"
 				? `${stopped} by ${userMention(by ?? "")}`
 				: `${stopped}: ${endedWords[ended]}`,
+			at,
 		);
 		show(r);
-		if (ended !== "member" && unexpected.has(ended))
+		if (unexpected.has(ended))
 			await warn(
 				r,
 				`The recording of ${name(r)} stopped: ${endedWords[ended]}.`,
 			);
+	}
+
+	// It ran until the last write of its capture, which can be before the start if
+	// nobody was heard.
+	async function recover(r: Running) {
+		const { data } = captureFiles(join(dir, String(r.id)));
+		const at = await stat(data).then(
+			({ mtime }) => new Date(Math.max(+mtime, +r.startedAt)),
+			() => r.startedAt,
+		);
+		await finish(r, "restart", at);
 	}
 
 	function hear(r: Running, event: RecordingEvent) {
@@ -315,6 +357,15 @@ export function createRecordings(
 	return {
 		left,
 
+		// Before this process can start a recording of its own.
+		async load() {
+			const rows = await db
+				.select()
+				.from(recordings)
+				.where(isNull(recordings.stoppedAt));
+			cutShort = rows.map(asRunning);
+		},
+
 		// Records the channel named, or the one the member is in.
 		async start(
 			userId: string,
@@ -360,16 +411,7 @@ export function createRecordings(
 					})
 					.returning();
 				if (!row) throw new Error("insert returned no row");
-				r = {
-					...row,
-					activity: [],
-					reconnecting: false,
-					deafened: false,
-					ended: false,
-					posted: Promise.resolve(),
-					shown: Promise.resolve(),
-					editWaits: false,
-				};
+				r = asRunning(row);
 				try {
 					r.capture = await recorder.record(
 						channelId,
@@ -439,8 +481,15 @@ export function createRecordings(
 			return r ? stopAs(userId, r) : { refused: "over" };
 		},
 
-		// An outage hides who left.
-		guildAvailable: () => Promise.all([...running.keys()].map(left)),
+		async guildAvailable() {
+			const open = cutShort;
+			cutShort = [];
+			await Promise.all([
+				// An outage hides who left.
+				...[...running.keys()].map(left),
+				...open.map(recover),
+			]);
+		},
 	};
 }
 
