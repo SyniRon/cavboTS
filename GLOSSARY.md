@@ -732,8 +732,8 @@ _Avoid_: recordings dashboard, recordings list.
 A link that opens one recording's channel, times and downloads with no
 sign-in, for anyone who has it. Its starter or a panel admin makes it, and
 either can turn it off. It ends with the recording, and a new one never has an
-old one's address. Nobody can delete with it. Its page names no speaker,
-though the tracks' file names do, and its zip leaves out the info file.
+old one's address. Nobody can delete with it. Its page names the starter and
+the speakers and shows no Discord ID, so its zip leaves out the info file.
 _Avoid_: public link, guest link, token.
 
 **Recording notice**:

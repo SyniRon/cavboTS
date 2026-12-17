@@ -12,8 +12,8 @@ const api = hc<PanelApi>("/api");
 // A failed page load shows its page with Try again, and a failed mutation a
 // toast, so nothing retries on its own. The panel never refetches behind the
 // admin's back, as its pages never reloaded themselves, except foxholeQuery
-// while it waits on a run, and it and joinersQuery while they wait on the
-// member list.
+// while it waits on a run, it and joinersQuery while they wait on the member
+// list, and recordingsQuery while a recording runs or its files are built.
 export const queryClient = new QueryClient({
 	mutationCache: new MutationCache({
 		onMutate: hideFailure,
@@ -300,3 +300,73 @@ export async function stopAction(reportId: number) {
 	if (res.status === 200 || res.status === 409) return res.json();
 	return failed(res);
 }
+
+export type RecordingsPage = InferResponseType<typeof api.recordings.$get>;
+export type Recording = RecordingsPage["recordings"][number];
+
+export const recordingsQuery = queryOptions({
+	queryKey: ["recordings"],
+	queryFn: async () => {
+		const res = await api.recordings.$get();
+		return res.ok ? res.json() : failed(res);
+	},
+	// A running recording's files are "building" too.
+	refetchInterval: ({ state: { data } }) =>
+		data?.recordings.some((r) => r.files === "building") ? 5000 : false,
+});
+
+// Puts what a save did to a recording on the page. Without a change, the
+// recording is gone. A fetch begun earlier could hold the older page, so it is
+// dropped.
+export async function showRecording(
+	id: number,
+	change?: Pick<Recording, "shareKey">,
+) {
+	const { queryKey } = recordingsQuery;
+	await queryClient.cancelQueries({ queryKey });
+	queryClient.setQueryData(
+		queryKey,
+		(page) =>
+			page && {
+				...page,
+				recordings: page.recordings.flatMap((r) =>
+					r.id !== id ? [r] : change ? [{ ...r, ...change }] : [],
+				),
+			},
+	);
+}
+
+const idOf = (id: number) => ({ param: { id: String(id) } });
+
+// Each call below answers undefined for a recording that is gone. The 404 comes
+// from the API's middleware, whose answers the types don't hold.
+const gone = ({ status }: { status: number }) => status === 404;
+
+export async function deleteRecording(id: number) {
+	const res = await api.recordings[":id"].$delete(idOf(id));
+	if (res.status === 200) return res.json();
+	return gone(res) ? undefined : failed(res);
+}
+
+export async function shareRecording(id: number) {
+	const res = await api.recordings[":id"].share.$post(idOf(id));
+	if (res.status === 200) return res.json();
+	return gone(res) ? undefined : failed(res);
+}
+
+export async function unshareRecording(id: number) {
+	const res = await api.recordings[":id"].share.$delete(idOf(id));
+	if (res.status === 200) return res.json();
+	return gone(res) ? undefined : failed(res);
+}
+
+// Null when the link is dead.
+export const sharedQuery = (key: string) =>
+	queryOptions({
+		queryKey: ["shared", key],
+		queryFn: async () => {
+			const res = await api.shared.$get({ query: { key } });
+			if (res.status === 200) return res.json();
+			return res.status === 404 ? null : failed(res);
+		},
+	});

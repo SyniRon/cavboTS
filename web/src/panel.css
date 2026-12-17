@@ -1211,6 +1211,165 @@ a.hubs-item:focus-visible {
 	}
 }
 
+/* The Recordings page, and the page a share link opens. */
+.rec-page:focus {
+	outline: 0;
+}
+.rec {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+.block-row + .rec {
+	border-top: 1px solid var(--line);
+}
+.rec :where(th, td) {
+	padding: 6px 12px;
+	text-align: left;
+	font-weight: 400;
+	color: var(--text-hi);
+	border-top: 1px solid var(--line);
+	vertical-align: baseline;
+}
+.rec :where(thead th) {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-mute);
+	border-top: 0;
+}
+.rec .num {
+	width: auto;
+	text-align: right;
+}
+.rec-open {
+	width: 34px;
+}
+.rec-when,
+.rec-len {
+	white-space: nowrap;
+}
+.rec-ch,
+.rec-by {
+	overflow-wrap: anywhere;
+}
+.rec .fx-opened {
+	padding: 0 0 0 36px;
+	border-top: 0;
+}
+.rec-detail {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+	gap: 14px 26px;
+	padding: 12px 14px;
+}
+.block-row + .rec-detail {
+	border-top: 1px solid var(--line);
+}
+.rec-facts {
+	display: grid;
+	grid-template-columns: 96px minmax(0, 1fr);
+	gap: 3px 10px;
+	align-content: start;
+	margin: 0;
+	font-size: 14px;
+	color: var(--text-hi);
+}
+.rec-facts dt {
+	color: var(--text-mute);
+}
+.rec-facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.rec-h {
+	margin: 0 0 4px;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--text-hi);
+}
+.rec-names {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	columns: 150px;
+	column-gap: 16px;
+	font-size: 14px;
+	color: var(--text-hi);
+}
+.rec-names li {
+	break-inside: avoid;
+	overflow-wrap: anywhere;
+}
+.rec-share,
+.rec-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.rec-share .mantine-TextInput-root {
+	flex: 1 1 160px;
+}
+.rec-share + .field-hint {
+	margin: 8px 0 0;
+	color: var(--text-hi);
+}
+.rec-acts .dl {
+	margin-left: auto;
+}
+/* Each row becomes a few lines: the channel and the length, the start, how it
+   ended. */
+@media (max-width: 1100px) {
+	.rec thead {
+		display: none;
+	}
+	.rec tbody tr {
+		display: grid;
+		grid-template-columns: 18px minmax(0, 1fr) auto;
+		gap: 0 12px;
+		padding: 9px 14px;
+		border-top: 1px solid var(--line);
+	}
+	.rec tbody tr:first-child {
+		border-top: 0;
+	}
+	.rec td {
+		padding: 0;
+		border: 0;
+	}
+	.rec .rec-open {
+		grid-row: 1 / 4;
+		width: auto;
+		padding-top: 5px;
+	}
+	.rec-ch {
+		order: 1;
+	}
+	.rec-len {
+		order: 2;
+	}
+	.rec-when {
+		order: 3;
+	}
+	.rec-by {
+		order: 4;
+		text-align: right;
+	}
+	.rec-end {
+		order: 5;
+		grid-column: 2 / 4;
+	}
+	.rec tbody tr.cont {
+		display: block;
+		padding: 0;
+		border: 0;
+	}
+	.rec .fx-opened {
+		display: block;
+		padding: 0;
+	}
+}
+
 @media (max-width: 1450px) {
 	.mx-page {
 		grid-template-columns: minmax(0, 1fr);

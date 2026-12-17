@@ -13,8 +13,10 @@ import {
 	joinersQuery,
 	metricsQuery,
 	queryClient,
+	recordingsQuery,
 	sessionQuery,
 	settingsQuery,
+	sharedQuery,
 } from "./api.ts";
 import { Console } from "./console.tsx";
 import { hideFailure, PanelError } from "./failure.tsx";
@@ -23,9 +25,11 @@ import { AddHub } from "./hubAdd.tsx";
 import { FirstHub, Hubs, Moderators, PickedHub, RemovedHub } from "./hubs.tsx";
 import { Joiners, joinersSearch } from "./joiners.tsx";
 import { Metrics } from "./metrics.tsx";
+import { Recordings } from "./recordings.tsx";
 import { Settings } from "./settings.tsx";
+import { Shared } from "./shared.tsx";
 import { Signin, signinSearch } from "./signin.tsx";
-import { NoAccess, NotFound, PanelErrorView } from "./status.tsx";
+import { NotFound, PanelErrorView } from "./status.tsx";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 	beforeLoad: ({ context }) => context.queryClient.ensureQueryData(frameQuery),
@@ -45,6 +49,18 @@ const signinRoute = createRoute({
 	},
 });
 
+// What a share link (GLOSSARY.md) opens, with no sign-in. The key is in the
+// address's hash, which a browser sends to no server, a Referer included.
+const sharedRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/shared",
+	// Another link opened over this one changes the hash alone.
+	shouldReload: true,
+	loader: ({ context, location }) =>
+		context.queryClient.fetchQuery(sharedQuery(location.hash)),
+	component: Shared,
+});
+
 // Every page past sign-in. A call the session can't make answers 401, and
 // the error page sends the browser to sign in.
 const sessionRoute = createRoute({
@@ -62,8 +78,8 @@ const landingRoute = createRoute({
 		if (context.session.admin) throw redirect({ to: "/hubs" });
 		if (context.session.foxholeManager) throw redirect({ to: "/foxhole" });
 		if (context.session.joinersViewer) throw redirect({ to: "/joiners" });
+		throw redirect({ to: "/recordings" });
 	},
-	component: NoAccess,
 });
 
 const settingsRoute = createRoute({
@@ -145,9 +161,23 @@ const joinersRoute = createRoute({
 	},
 });
 
+const recordingsRoute = createRoute({
+	getParentRoute: () => sessionRoute,
+	path: "/recordings",
+	loader: ({ context }) => context.queryClient.fetchQuery(recordingsQuery),
+	component: Recordings,
+});
+
+// Where the bot's link leads. The page opens this recording's row.
+const recordingRoute = createRoute({
+	getParentRoute: () => recordingsRoute,
+	path: "/$recordingId",
+});
+
 export const router = createRouter({
 	routeTree: rootRoute.addChildren([
 		signinRoute,
+		sharedRoute,
 		sessionRoute.addChildren([
 			landingRoute,
 			hubsRoute.addChildren([
@@ -161,6 +191,7 @@ export const router = createRouter({
 			foxholeRoute,
 			metricsRoute,
 			joinersRoute,
+			recordingsRoute.addChildren([recordingRoute]),
 		]),
 	]),
 	context: { queryClient },

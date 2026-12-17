@@ -53,10 +53,7 @@ export function Signin({ cause, next }: SigninSearch) {
 	const note = cause && notes[cause];
 	return (
 		<>
-			<PageTitle
-				title="Sign in"
-				desc="The cavbot2 panel is where panel admins change what the bot does in Discord."
-			/>
+			<PageTitle title="Sign in" />
 			<div className="narrow">
 				{note && (
 					<Note

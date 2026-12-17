@@ -1524,10 +1524,13 @@ describe("the Recordings API", () => {
 		const zip = await open(key, "/tracks");
 		assert.deepEqual(page.json(), {
 			channelName: "1-7 Büro/Ops",
+			starterName: "CPL.Sample.B",
 			startedAt: startedAt.toISOString(),
 			stoppedAt: stoppedAt.toISOString(),
 			lengthMs: 90 * 60_000,
 			keptUntil: "2026-10-31T20:30:00.000Z",
+			ended: "empty",
+			speakers: [ann.name],
 			mixBytes: mixed.length,
 			tracksBytes: zip.bytes.length,
 		});
