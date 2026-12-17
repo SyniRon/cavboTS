@@ -76,17 +76,24 @@ async function startTrack(path: string) {
 	};
 }
 
+async function readSpeakerLines(dir: string) {
+	const lines = await readFile(captureFiles(dir).speakers, "utf8");
+	return lines.split("\n").flatMap((line) => {
+		// A crash can cut the last line short, before any of its packets.
+		const speaker = SpeakerLine(line);
+		return speaker instanceof type.errors ? [] : [speaker];
+	});
+}
+
+// The speakers heard so far, of a recording whose tracks are not built. None
+// when its capture can't be read.
+export const speakersSoFar = (dir: string): Promise<Speaker[]> =>
+	readSpeakerLines(dir).catch(() => []);
+
 // Writes one track per speaker beside the capture, and returns the speakers.
 // It can run again, over the tracks of a build that did not finish.
 export async function buildTracks(dir: string): Promise<Speaker[]> {
-	const files = captureFiles(dir);
-	const speakers = (await readFile(files.speakers, "utf8"))
-		.split("\n")
-		.flatMap((line) => {
-			// A crash can cut the last line short, before any of its packets.
-			const speaker = SpeakerLine(line);
-			return speaker instanceof type.errors ? [] : [speaker];
-		});
+	const speakers = await readSpeakerLines(dir);
 	const tracks = new Map<number, Awaited<ReturnType<typeof startTrack>>>();
 	try {
 		for (const { stream, id } of speakers)
@@ -94,7 +101,9 @@ export async function buildTracks(dir: string): Promise<Speaker[]> {
 		// Every track starts at the first packet written. As in Craig, that can be
 		// a later speaker's, since a speaker's first 15 packets wait in memory.
 		let start: number | undefined;
-		for await (const { stream, position, packet } of readPages(files.data)) {
+		for await (const { stream, position, packet } of readPages(
+			captureFiles(dir).data,
+		)) {
 			if (!packet.length) continue;
 			start ??= position;
 			await tracks.get(stream)?.place(packet, Math.max(0, position - start));

@@ -95,6 +95,9 @@ record at once.
 6. On the panel's Settings page, choose those roles under **Voice recording**
    too. Until you do, nobody can record.
 
+A share link's key is in the query of its requests, so check that the proxy in
+front of the panel does not log queries, or that its logs are kept private.
+
 ### When a recording stops by itself
 
 The notice in the channel's chat says why. The bot keeps what it recorded

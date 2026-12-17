@@ -4,8 +4,10 @@ import {
 	fetchEach,
 	getMilpacByDiscordId,
 	getMilpacByGamertag,
+	getMilpacOwner,
 } from "./cavApi.ts";
 import { env } from "./env.ts";
+import { log } from "./log.ts";
 
 const milpac = {
 	user: { userId: "42", username: "Test.Trooper" },
@@ -112,6 +114,25 @@ describe("getMilpacByDiscordId", () => {
 			assert.equal(await getMilpacByDiscordId("111"), want);
 		});
 	}
+});
+
+describe("getMilpacOwner", () => {
+	it("logs a failure as no ERROR, unlike the other lookups", async (t) => {
+		for (const answer of [
+			() => new Response(null, { status: 500 }),
+			() => {
+				throw new TypeError("fetch failed");
+			},
+			() => new Response("<html>"),
+		]) {
+			serve(t, answer);
+			const error = t.mock.method(log, "error", () => {});
+			await getMilpacOwner("Test.Trooper");
+			assert.equal(error.mock.callCount(), 0);
+			await getMilpacByDiscordId("111");
+			assert.equal(error.mock.callCount(), 1);
+		}
+	});
 });
 
 describe("fetchEach", () => {

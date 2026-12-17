@@ -15,6 +15,7 @@ import { buildTracks, trackPath } from "./tracks.ts";
 // days after the stop.
 
 const keptFor = 30 * dayMs;
+export const keptUntil = (stoppedAt: Date) => new Date(+stoppedAt + keptFor);
 const sweepEvery = 60 * 60_000;
 
 export const infoPath = (dir: string) => join(dir, "info.txt");
@@ -128,9 +129,11 @@ export function createRecordingFiles(
 	}
 
 	// Deletes a recording now, its files before its row. One that is running, or
-	// whose files are being built, stays.
+	// whose files are being built, stays. The log line names who deleted it, if
+	// anyone did.
 	async function remove(
 		id: number,
+		by?: { username: string; forum_user_id: number },
 	): Promise<{ refused: "running" | "building" } | undefined> {
 		const [row] = await db
 			.select()
@@ -141,7 +144,12 @@ export function createRecordingFiles(
 		if (row.files === "building") return { refused: "building" };
 		await rm(folderOf(id), { recursive: true, force: true });
 		await db.delete(recordings).where(eq(recordings.id, id));
-		log.info("recording_deleted", { recording_id: id });
+		log.info("recording_deleted", {
+			recording_id: id,
+			channel_id: row.channelId,
+			starter_id: row.starterId,
+			...by,
+		});
 	}
 
 	async function sweep() {
@@ -184,3 +192,5 @@ export function createRecordingFiles(
 		},
 	};
 }
+
+export type RecordingFiles = ReturnType<typeof createRecordingFiles>;

@@ -302,6 +302,7 @@ describe("a member's stop", () => {
 		const [row] = await s.rows();
 		assert.equal(+(row?.stoppedAt ?? 0), Date.now());
 		assert.equal(row?.ended, "member");
+		assert.equal(row?.stoppedByName, "Name.sgt");
 		assert.deepEqual(s.built, [1]);
 		const { text, button } = s.lastNotice();
 		assert.ok(text.includes(`\`1:05:09\` ${stopped} by ${userMention("sgt")}`));

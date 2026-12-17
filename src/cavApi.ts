@@ -61,6 +61,22 @@ export const getServiceHistory = (username: string) =>
 		ServiceHistory,
 	);
 
+// Whose milpac a forum username finds, and the Discord account it names, empty
+// for none.
+export const MilpacOwner = type({
+	// The forum user ID.
+	user: { userId: "string" },
+	discordId: "string",
+});
+
+// The panel words a failed look and tries again, so it pages no one.
+export const getMilpacOwner = (username: string) =>
+	get(
+		`milpacs/profile/username/${encodeURIComponent(username)}`,
+		MilpacOwner,
+		"warn",
+	);
+
 export const getMilpacByGamertag = (gamertag: string) =>
 	get(`milpac/gamertag/${encodeURIComponent(gamertag)}`, Milpac);
 
@@ -152,6 +168,7 @@ const parseJson = type("string.json.parse");
 async function get<T>(
 	path: string,
 	schema: (data: unknown) => T | ArkErrors,
+	failure: "warn" | "error" = "error",
 ): Promise<T | LookupMiss> {
 	const started = performance.now();
 	const latency = () => Math.trunc(performance.now() - started);
@@ -164,7 +181,7 @@ async function get<T>(
 		});
 		body = await response.text();
 	} catch (err) {
-		log.error("cav_api_failed", { path, latency_ms: latency(), err });
+		log[failure]("cav_api_failed", { path, latency_ms: latency(), err });
 		return "failed";
 	}
 
@@ -174,13 +191,13 @@ async function get<T>(
 		return "not_found";
 	}
 	if (!response.ok) {
-		log.error("cav_api_failed", call);
+		log[failure]("cav_api_failed", call);
 		return "failed";
 	}
 	const json = parseJson(body);
 	const out = json instanceof type.errors ? json : schema(json);
 	if (out instanceof type.errors) {
-		log.error("cav_api_unreadable", { ...call, problems: out.summary });
+		log[failure]("cav_api_unreadable", { ...call, problems: out.summary });
 		return "unreadable";
 	}
 	log.info("cav_api_call", call);

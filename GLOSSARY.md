@@ -539,7 +539,8 @@ _Avoid_: draft, kept values, kept note.
 **Change log**:
 The panel's record of each change made through it: who made it, when, and
 what changed. Every save that takes effect has one entry, holding the old
-and new values, except a recording's deletion. Every Foxhole action started
+and new values, except a recording's deletion and what is done to its share
+link. Every Foxhole action started
 on the Foxhole page has one too, its report. Each hub's form shows the hub's
 own entries, and each removed hub's entry on the Hubs page opens that hub's,
 its removal included. The guild-wide moderator section and each section of
@@ -600,8 +601,8 @@ _Avoid_: user outside the admin groups (a Foxhole manager is one too), user
 in neither group, user in no group, guest, unprivileged user.
 
 **No-access page**:
-The panel page for a request the visitor's forum groups don't allow, or for
-a recording they didn't start.
+The panel page for a request the visitor's forum groups don't allow. A
+recording they didn't start is not one: it reads as one that doesn't exist.
 _Avoid_: forbidden page, access denied page, 403 page.
 
 **Settings page**:
@@ -651,7 +652,7 @@ _Avoid_: session, capture, craig (as a verb).
 **Starter**:
 The member who started a recording, which takes a recording role. They can
 always stop it. Apart from panel admins, the only person who can pull it from
-the panel.
+the panel, unless one of them makes a share link.
 _Avoid_: owner (a spawned channel's), host, requester, recorder.
 
 **Recorder**:
@@ -726,6 +727,14 @@ removes it sooner. One who started none reads that there are none yet.
 One the panel can't yet find in Discord reads why, and what to do.
 A panel admin can switch it to every recording. The link the starter gets at the start opens the recording here.
 _Avoid_: recordings dashboard, recordings list.
+
+**Share link**:
+A link that opens one recording's channel, times and downloads with no
+sign-in, for anyone who has it. Its starter or a panel admin makes it, and
+either can turn it off. It ends with the recording, and a new one never has an
+old one's address. Nobody can delete with it. Its page names no speaker,
+though the tracks' file names do, and its zip leaves out the info file.
+_Avoid_: public link, guest link, token.
 
 **Recording notice**:
 The bot message in the recorded channel's text chat that says a recording is
