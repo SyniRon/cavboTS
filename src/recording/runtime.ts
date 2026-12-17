@@ -287,11 +287,12 @@ export function createRecordings(
 			);
 	}
 
-	// It ran until the last write of its capture.
+	// It ran until the last write of its capture, which can be before the start if
+	// nobody was heard.
 	async function recover(r: Running) {
 		const { data } = captureFiles(join(dir, String(r.id)));
 		const at = await stat(data).then(
-			({ mtime }) => mtime,
+			({ mtime }) => new Date(Math.max(+mtime, +r.startedAt)),
 			() => r.startedAt,
 		);
 		await finish(r, "restart", at);

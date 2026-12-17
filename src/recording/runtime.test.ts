@@ -518,9 +518,9 @@ describe("a notice", () => {
 });
 
 describe("a restart", () => {
-	// A row the last process left open, with its capture last written 90 minutes
-	// in.
-	async function leftOpen(s: Awaited<ReturnType<typeof scene>>) {
+	// A row the last process left open, with its capture last written this many
+	// minutes in.
+	async function leftOpen(s: Awaited<ReturnType<typeof scene>>, minutes = 90) {
 		const [row] = await s.db
 			.insert(recordings)
 			.values({
@@ -534,7 +534,7 @@ describe("a restart", () => {
 			})
 			.returning();
 		assert.ok(row);
-		const stoppedAt = new Date(+row.startedAt + 90 * minute);
+		const stoppedAt = new Date(+row.startedAt + minutes * minute);
 		const dir = join(s.dir, String(row.id));
 		await mkdir(dir);
 		await writeFile(captureFiles(dir).data, "");
@@ -559,13 +559,16 @@ describe("a restart", () => {
 		assert.deepEqual(s.dms, []);
 	});
 
-	it("tells the starter by DM when the notice is gone", async (t) => {
+	it("tells the starter by DM when the notice is gone, and puts no stop before the start", async (t) => {
 		const s = await scene(t);
-		await leftOpen(s);
+		// Nobody was heard, so nothing was written since the capture was made.
+		await leftOpen(s, -1);
 		await s.load();
 		await s.guildAvailable();
 		assert.equal(s.dms.length, 1);
 		assert.ok(s.dms[0]?.includes(endedWords.restart));
+		const [row] = await s.rows();
+		assert.deepEqual(row?.stoppedAt, row?.startedAt);
 	});
 
 	it("leaves alone what had stopped, and what this process records", async (t) => {

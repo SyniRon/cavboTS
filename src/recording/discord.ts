@@ -267,6 +267,8 @@ function createRecorder(token: string, place: number) {
 	}
 	client.on(Events.ShardReady, leaveUnlessBusy);
 	client.on(Events.ShardResume, leaveUnlessBusy);
+	// ShardReady can come while the guild is unavailable.
+	client.on(Events.GuildAvailable, leaveUnlessBusy);
 
 	return {
 		id: accountId(token),

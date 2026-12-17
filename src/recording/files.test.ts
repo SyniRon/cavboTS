@@ -16,7 +16,7 @@ import { recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import { log } from "../log.ts";
 import { dayMs } from "../time.ts";
-import { startCapture } from "./capture.ts";
+import { captureFiles, startCapture } from "./capture.ts";
 import { createRecordingFiles, infoPath, mixPath } from "./files.ts";
 import { endedWords } from "./notice.ts";
 import { trackPath } from "./tracks.ts";
@@ -29,6 +29,7 @@ const stoppedAt = new Date("2026-10-01T20:30:05Z");
 
 async function scene(t: TestContext) {
 	t.mock.method(log, "info", () => {});
+	t.mock.method(log, "warn", () => {});
 	const errors = t.mock.method(log, "error", () => {});
 	const db = await testDatabase();
 	const dir = await mkdtemp(join(tmpdir(), "recording-files-"));
@@ -142,8 +143,11 @@ describe("a build", () => {
 		const s = await scene(t);
 		const lost = await s.record([ann]);
 		const next = await s.record([ben]);
-		// No info file can go here.
-		await mkdir(infoPath(s.folder(lost)));
+		// Built once before, and unreadable since.
+		await s.build(lost);
+		const { data } = captureFiles(s.folder(lost));
+		await rm(data);
+		await mkdir(data);
 		void s.build(lost);
 		await s.build(next);
 		assert.deepEqual(
@@ -154,8 +158,16 @@ describe("a build", () => {
 		assert.deepEqual((await readdir(s.folder(lost))).sort(), [
 			"capture.data",
 			"capture.speakers",
-			"info.txt",
 		]);
+	});
+
+	it("with no capture on disk fails and pages nobody", async (t) => {
+		const s = await scene(t);
+		const id = await s.record([]);
+		await rm(s.folder(id), { recursive: true });
+		await s.build(id);
+		assert.equal((await s.row())?.files, "failed");
+		assert.deepEqual(s.errors(), []);
 	});
 
 	it("waits for the one before it", async (t) => {

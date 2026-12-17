@@ -1,11 +1,12 @@
-import { glob, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { glob, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { and, asc, eq, isNotNull, lt } from "drizzle-orm";
 import type { Database } from "../db/index.ts";
 import { recordings } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { dayMs, zuluStamp } from "../time.ts";
-import type { Speaker } from "./capture.ts";
+import { captureFiles, type Speaker } from "./capture.ts";
 import { endedWords } from "./notice.ts";
 import { buildTracks, trackPath } from "./tracks.ts";
 
@@ -57,26 +58,34 @@ export function createRecordingFiles(
 			await writeFile(infoPath(folder), infoText(row, speakers));
 			return speakers;
 		} catch (err) {
-			log.error("recording_build_failed", { recording_id: row.id, err });
-			// A full disk gets its room back. The capture stays.
-			for await (const track of glob("*.ogg", { cwd: folder }))
-				await rm(join(folder, track));
+			// A kill while the recorder joined leaves a row without a capture.
+			const neverBegan =
+				err instanceof Error &&
+				"code" in err &&
+				err.code === "ENOENT" &&
+				!Object.values(captureFiles(folder)).some((path) => existsSync(path));
+			log[neverBegan ? "warn" : "error"]("recording_build_failed", {
+				recording_id: row.id,
+				err,
+			});
+			// A full disk gets its room back. Only the capture stays.
+			for await (const audio of glob("*.ogg", { cwd: folder }))
+				await rm(join(folder, audio));
+			await rm(infoPath(folder), { force: true });
 		}
 	}
 
 	async function buildMix(id: number, speakers: readonly Speaker[]) {
 		const path = mixPath(folderOf(id));
-		const unfinished = `${path}.part`;
 		try {
 			await mix(
 				speakers.map((speaker) => trackPath(folderOf(id), speaker.id)),
-				unfinished,
+				path,
 			);
-			await rename(unfinished, path);
 			return true;
 		} catch (err) {
 			log.error("recording_mix_failed", { recording_id: id, err });
-			await rm(unfinished, { force: true });
+			await rm(path, { force: true });
 			return false;
 		}
 	}
