@@ -16,3 +16,6 @@ node_modules/
 
 # the panel client, from `pnpm build`
 web/dist/
+
+# recordings made by a local run
+/recordings/

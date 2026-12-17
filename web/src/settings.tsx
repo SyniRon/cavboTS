@@ -1,5 +1,10 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { saveAoRoles, saveImmuneRoles, settingsQuery } from "./api.ts";
+import {
+	saveAoRoles,
+	saveImmuneRoles,
+	saveRecordingRoles,
+	settingsQuery,
+} from "./api.ts";
 import { Note, PageTitle } from "./console.tsx";
 import { FoxholeGroup } from "./foxholeGroup.tsx";
 import { JoinersGroups } from "./joinersGroups.tsx";
@@ -36,6 +41,19 @@ export function Settings() {
 				save={saveImmuneRoles}
 				refresh={async () =>
 					(await queryClient.fetchQuery(settingsQuery)).version
+				}
+			/>
+			<RoleSetForm
+				title="Voice recording"
+				label="Recording roles"
+				description="Holders can start a recording with /record and stop any recording. With none set, nobody can record."
+				set="the recording roles"
+				one="a recording role"
+				stored={data.recordingRoles}
+				roles={data}
+				save={saveRecordingRoles}
+				refresh={async () =>
+					(await queryClient.fetchQuery(settingsQuery)).recordingRoles.version
 				}
 			/>
 			<RankRoles />

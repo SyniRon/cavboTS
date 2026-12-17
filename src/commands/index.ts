@@ -8,6 +8,7 @@ import infractions from "./infractions.ts";
 import loa from "./loa.ts";
 import milpac from "./milpac.ts";
 import ping from "./ping.ts";
+import record from "./record.ts";
 import s6ItCheck from "./s6ItCheck.ts";
 import type { Command } from "./types.ts";
 import { voiceLock, voiceUnlock } from "./voiceLock.ts";
@@ -30,6 +31,7 @@ export const commands: Command[] = [
 	loa,
 	milpac,
 	ping,
+	record,
 	s6ItCheck,
 	voiceLock,
 	voiceRename,

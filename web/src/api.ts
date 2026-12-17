@@ -168,6 +168,16 @@ export async function saveImmuneRoles(json: {
 	return failed(res);
 }
 
+export async function saveRecordingRoles(json: {
+	version: number;
+	roleIds: string[];
+}) {
+	const res = await api["recording-roles"].$put({ json });
+	if (res.status === 200 || res.status === 409 || res.status === 422)
+		return res.json();
+	return failed(res);
+}
+
 export async function saveAoRoles(json: {
 	version: number;
 	roleIds: string[];

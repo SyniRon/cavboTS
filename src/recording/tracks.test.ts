@@ -117,14 +117,14 @@ describe("buildTracks", () => {
 		// On a new voice connection, Discord carries on from the last timestamp.
 		await record([
 			...talk(ann, 0, 50),
-			...talk(ann, 3000, 50, 1040),
+			...talk(ann, 1500, 50, 1040),
 			...talk(ann, 6000, 50, 2080),
 		]);
 		const { words, length } = await listen("1");
 		assert.equal(words.length, 150);
 		assert.deepEqual(
 			words.filter(([, word]) => word.endsWith(".0")).map(([at]) => at),
-			[0, 3000, 6000],
+			[0, 1500, 6000],
 		);
 		assert.equal(length, 7000);
 	});

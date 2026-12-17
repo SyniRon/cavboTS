@@ -25,5 +25,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
 COPY --from=web /app/web/dist ./web/dist
+# A new recordings volume takes its owner from this folder.
+RUN install -d -o node /recordings
 USER node
 CMD ["node", "src/index.ts"]

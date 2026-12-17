@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type } from "arktype";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -35,7 +35,14 @@ import {
 	readRankLadder,
 	saveRankRoles,
 } from "../rankLadder.ts";
-import { aoRoles, immuneRoles, readRoleSet, saveRoleSet } from "../roleSet.ts";
+import {
+	aoRoles,
+	immuneRoles,
+	type RoleSet,
+	readRoleSet,
+	recordingRoles,
+	saveRoleSet,
+} from "../roleSet.ts";
 import type { Hubs } from "../tempVoice/hubs.ts";
 import type { TempVoice } from "../tempVoice/runtime.ts";
 import {
@@ -225,6 +232,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 		const nameOf = roleNames(roles);
 		const [
 			immune,
+			recording,
 			rank,
 			rankChanges,
 			ao,
@@ -234,6 +242,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			joinersChanges,
 		] = await Promise.all([
 			roleSetView(db, immuneRoles, nameOf),
+			roleSetView(db, recordingRoles, nameOf),
 			readRankLadder(db),
 			rankRoleChanges(db),
 			roleSetView(db, aoRoles, nameOf),
@@ -257,6 +266,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			changes: immune.changes,
 			...pickerRoles(roles, [
 				...immune.roleIds,
+				...recording.roleIds,
 				...ao.roleIds,
 				...Object.values(ladder.ranks),
 				...(ladder.discharged ? [ladder.discharged] : []),
@@ -283,6 +293,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 						.sort((a, b) => ladderPlace(a.field) - ladderPlace(b.field)),
 				})),
 			},
+			recordingRoles: recording,
 			aoRoles: ao,
 			foxholeGroup: {
 				...foxhole,
@@ -314,6 +325,31 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 			forum_user_id: session.user.user_id,
 		});
 
+	async function saveRoles(
+		c: Context<PanelEnv>,
+		set: RoleSet,
+		form: string,
+		posted: typeof SaveBody.infer,
+	) {
+		const roles = deps.roles();
+		if (!roles) return c.json({}, 503);
+		const by = editor(c.var.session);
+		const result = await saveRoleSet(db, set, posted, eligibleOf(roles), by);
+		if ("refused" in result) {
+			refused(form, result.refused, c.var.session);
+			return c.json(
+				{ refused: result.refused },
+				result.refused === "stale" ? 409 : 422,
+			);
+		}
+		log.info(`panel_${set.action}_saved`, {
+			role_ids: posted.roleIds.join(","),
+			username: by.forumUsername,
+			forum_user_id: by.forumUserId,
+		});
+		return c.json({ saved: result.saved }, 200);
+	}
+
 	return (
 		new Hono<PanelEnv>()
 			// What every page's rail shows, signed in or not. A deploy reads the
@@ -340,32 +376,7 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 					const body = SaveBody(value);
 					return body instanceof type.errors ? c.json({}, 400) : body;
 				}),
-				async (c) => {
-					const roles = deps.roles();
-					if (!roles) return c.json({}, 503);
-					const posted = c.req.valid("json");
-					const by = editor(c.var.session);
-					const result = await saveRoleSet(
-						db,
-						immuneRoles,
-						posted,
-						eligibleOf(roles),
-						by,
-					);
-					if ("refused" in result) {
-						refused("warnings", result.refused, c.var.session);
-						return c.json(
-							{ refused: result.refused },
-							result.refused === "stale" ? 409 : 422,
-						);
-					}
-					log.info("panel_immune_roles_saved", {
-						role_ids: posted.roleIds.join(","),
-						username: by.forumUsername,
-						forum_user_id: by.forumUserId,
-					});
-					return c.json({ saved: result.saved }, 200);
-				},
+				(c) => saveRoles(c, immuneRoles, "warnings", c.req.valid("json")),
 			)
 			.put(
 				"/rank-roles",
@@ -439,32 +450,12 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				const rows = await readReportRows(db, now);
 				return c.json(buildReport({ now, sections, ...rows }), 200);
 			})
-			.put("/ao-roles", withSession, adminOnly, json(SaveBody), async (c) => {
-				const roles = deps.roles();
-				if (!roles) return c.json({}, 503);
-				const posted = c.req.valid("json");
-				const by = editor(c.var.session);
-				const result = await saveRoleSet(
-					db,
-					aoRoles,
-					posted,
-					eligibleOf(roles),
-					by,
-				);
-				if ("refused" in result) {
-					refused("ao-roles", result.refused, c.var.session);
-					return c.json(
-						{ refused: result.refused },
-						result.refused === "stale" ? 409 : 422,
-					);
-				}
-				log.info("panel_ao_roles_saved", {
-					role_ids: posted.roleIds.join(","),
-					username: by.forumUsername,
-					forum_user_id: by.forumUserId,
-				});
-				return c.json({ saved: result.saved }, 200);
-			})
+			.put("/ao-roles", withSession, adminOnly, json(SaveBody), (c) =>
+				saveRoles(c, aoRoles, "ao-roles", c.req.valid("json")),
+			)
+			.put("/recording-roles", withSession, adminOnly, json(SaveBody), (c) =>
+				saveRoles(c, recordingRoles, "recording-roles", c.req.valid("json")),
+			)
 			.put(
 				"/joiners-groups",
 				withSession,

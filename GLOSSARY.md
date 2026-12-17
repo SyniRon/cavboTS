@@ -642,14 +642,16 @@ keeps what each speaker said as a separate track.
 **Recording**:
 The audio of one voice channel captured by a recorder from the moment its
 starter starts it until it stops, kept as one track per speaker and a mix.
+It stops by itself at 6 hours, or at once when nobody is left to record.
 A channel has one recording at a time, so a start in a channel already
 being recorded is refused. Deleted 30 days after it stops, or sooner, whole,
 by its starter or a panel admin.
 _Avoid_: session, capture, craig (as a verb).
 
 **Starter**:
-The Cav member holding a recording role who started a recording. Apart from
-panel admins, the only person who can pull it from the panel.
+The member who started a recording, which takes a recording role. They can
+always stop it. Apart from panel admins, the only person who can pull it from
+the panel.
 _Avoid_: owner (a spawned channel's), host, requester, recorder.
 
 **Recorder**:
@@ -667,9 +669,9 @@ token, stays offline until the bot restarts.
 _Avoid_: reconnecting recorder, restarting recorder.
 
 **Recording role**:
-A Discord role, set once for the guild in the panel, whose holders may stop a
-recording in a channel they are in, and start one if they are Cav members.
-With none set, nobody can record.
+A Discord role, set once for the guild in the panel, whose holders may start a
+recording and stop any recording, from anywhere. With none set, nobody can
+record.
 _Avoid_: recorder role, record permission, recording permission.
 
 **Capture**:
@@ -730,17 +732,16 @@ The panel page every signed-in forum user opens, listing the recordings they
 started, with each one's downloads, its deletion date and a Delete that
 removes it sooner. One who started none reads that there are none yet.
 One the panel can't yet find in Discord reads why, and what to do.
-A panel admin can switch it to every recording. The link a recording notice gets at stop opens the recording here.
+A panel admin can switch it to every recording. The link the starter gets at the start opens the recording here.
 _Avoid_: recordings dashboard, recordings list.
 
 **Recording notice**:
 The bot message in the recorded channel's text chat that says a recording is
-running, names its starter, and carries the control to stop it. Posted at
-start, taken down if the start then fails, and edited at stop to say it
-stopped, or that it was cut short, with a link to the recording in the
-panel. The starter gets that link by DM as well when the channel is a
-spawned channel, since its hub's delete delay takes the notice away once
-everyone has left, and instead when the notice is gone by then.
+running, names its starter and who can download it, and carries the Stop
+button. Posted once the recorder is in the channel. It lists what happened
+with the time into the recording, such as a reconnect, and at the stop it
+says why. A recording goes on when its notice is gone. The starter gets the
+link to the recording in the panel by DM, and in the reply to their command.
 _Avoid_: recording panel (the panel is the web UI), banner, announcement.
 
 ## Discord metrics

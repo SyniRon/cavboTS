@@ -403,6 +403,11 @@ describe("the panel", () => {
 			json: { version: 0, roleIds: ["10"] },
 		});
 		assert.equal(aoSave.status, 403);
+		const recordingSave = await b.go("/api/recording-roles", {
+			method: "PUT",
+			json: { version: 0, roleIds: ["10"] },
+		});
+		assert.equal(recordingSave.status, 403);
 		const joinersSave = await b.go("/api/joiners-groups", {
 			method: "PUT",
 			json: { version: 0, groupIds: [5] },
@@ -586,6 +591,21 @@ describe("the panel", () => {
 			roleIds: ["10"],
 			version: 1,
 		});
+	});
+
+	it("saves the recording roles, and shows them with their change log", async (t) => {
+		const { browser } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const save = await b.go("/api/recording-roles", {
+			method: "PUT",
+			json: { version: 0, roleIds: ["11"] },
+		});
+		assert.deepEqual(save.json(), { saved: 1 });
+		const settings = (await b.go("/api/settings")).json();
+		assert.deepEqual(settings.recordingRoles.roleIds, ["11"]);
+		assert.deepEqual(settings.recordingRoles.changes[0].added, ["Moderator"]);
+		assert.deepEqual(settings.immune, []);
 	});
 
 	it("saves the rank roles once the admin confirms the members it drops", async (t) => {
