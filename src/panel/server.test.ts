@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import type { Database } from "../db/index.ts";
-import { aoRoles, changeLog } from "../db/schema.ts";
+import { aoRoles, changeLog, recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
 import type { Member } from "../foxhole/core.ts";
@@ -651,6 +651,31 @@ describe("the panel", () => {
 		assert.match(asset.cache, /immutable/);
 		assert.equal((await b.go("/assets/index-old999.js")).status, 404);
 		assert.equal((await b.go("/api/nothing")).status, 404);
+	});
+
+	it("tells anyone whether a recording is running, and nothing else of it", async (t) => {
+		const { browser, db } = await scene(t);
+		const status = async () => {
+			const res = await browser().go("/recording-status");
+			assert.equal(res.cache, "no-store");
+			return res.status === 200 ? res.json() : res.status;
+		};
+		const recording = {
+			channelId: "c",
+			channelName: "Arma 1",
+			starterId: "s",
+			starterName: "Starter",
+			recorderId: "r",
+		};
+		await db
+			.insert(recordings)
+			.values({ ...recording, stoppedAt: new Date(), ended: "member" });
+		assert.deepEqual(await status(), { recording: false });
+		await db.insert(recordings).values(recording);
+		assert.deepEqual(await status(), { recording: true });
+		// A redirect would pass curl -f in the deploy's wait, which then ends.
+		await db.$client.close();
+		assert.equal(await status(), 503);
 	});
 
 	it("keeps the session while the forum is down, and ends it when the forum refuses the token or two hours pass", async (t) => {

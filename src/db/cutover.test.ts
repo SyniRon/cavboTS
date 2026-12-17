@@ -12,7 +12,12 @@ import {
 import { readJoinersGroups } from "../joinersGroups.ts";
 import { startMetrics } from "../metrics/store.ts";
 import { rankRoleChanges, readRankLadder } from "../rankLadder.ts";
-import { aoRoles, immuneRoles, readRoleSet } from "../roleSet.ts";
+import {
+	aoRoles,
+	immuneRoles,
+	readRoleSet,
+	recordingRoles,
+} from "../roleSet.ts";
 import {
 	changeLog,
 	hubs,
@@ -86,6 +91,7 @@ describe("the copy of the Go bot's data", () => {
 		const db = await cutOver(`
 			insert into warning_immune_roles values ('g', '["a", "b"]', 4);
 			insert into ao_roles values ('g', '["arma", "squad"]', 3);
+			insert into recording_roles values ('g', '["a", "s1"]', 2);
 			insert into forum_groups values ('g', 418, '[12, 7]', 2);
 			insert into change_log (forum_user_id, forum_username, action, diff) values
 				(42, 'Example.R', 'warning_immune_roles', '{"warning_immune_roles": {"before": ["a"], "after": ["a", "b"]}}'),
@@ -100,6 +106,10 @@ describe("the copy of the Go bot's data", () => {
 		assert.deepEqual(await readRoleSet(db, aoRoles), {
 			roleIds: ["arma", "squad"],
 			version: 3,
+		});
+		assert.deepEqual(await readRoleSet(db, recordingRoles), {
+			roleIds: ["a", "s1"],
+			version: 2,
 		});
 		assert.deepEqual(await readFoxholeGroup(db), { groupId: 418, version: 2 });
 		assert.deepEqual(await readJoinersGroups(db), {
@@ -118,6 +128,7 @@ describe("the copy of the Go bot's data", () => {
 				["joiners_groups", { joiners_groups: { before: [], after: [7] } }],
 				["joiners_groups", { joiners_groups: { before: [7], after: [7, 12] } }],
 				["ao_roles", { ao_roles: { before: [], after: ["arma", "squad"] } }],
+				["recording_roles", { recording_roles: { before: [], after: ["a"] } }],
 			],
 		);
 	});
