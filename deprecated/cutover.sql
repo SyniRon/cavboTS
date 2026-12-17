@@ -2,7 +2,8 @@
 -- empty. It only reads the Go tables, and any failure, such as a second run,
 -- changes nothing. Both bots must use one database.
 --
--- The commands use docker-compose.yml's service names.
+-- Run every command in the existing stack's compose project, since the project
+-- decides which volumes they use. They use docker-compose.yml's service names.
 --
 -- 1. Tell the starters of old recordings to download what they want to keep,
 --    from the Go bot's Recordings page. The copy leaves recordings out, and
@@ -10,13 +11,15 @@
 -- 2. Wait until no recording is running, since step 3 would end it. Then this
 --    prints {"recording":false}:
 --    curl https://cavbot2.7cav.us/recording-status
+--    Then wait until the starter of the last recording has downloaded it.
 -- 3. Stop the Go bot, which ends its open voice sessions.
 -- 4. Make the new tables with the TypeScript bot's image, without starting it:
 --    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
 -- 5. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
--- 6. Empty the recordings volume and give it to the image's user. This deletes
---    every file of every recording the Go bot made, and nothing brings them
---    back:
+-- 6. Only once step 5 has printed COMMIT, empty the recordings volume and give
+--    it to the image's user. This deletes every file of every recording the Go
+--    bot made, and nothing brings them back. You can still go back to the Go
+--    bot after this, but without its old recordings:
 --    docker compose run --rm --no-deps --user root cavbot2 sh -c 'find /recordings -mindepth 1 -delete && chown node: /recordings'
 --    The volume belongs to root, as the Go bot ran as root, so this bot can't
 --    write to it. Both bots also name a recording's folder by its ID from 1,

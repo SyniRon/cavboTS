@@ -12,9 +12,10 @@ url=${1:?usage: wait-for-recordings.sh <status URL> <poll interval seconds>}
 interval=${2:?usage: wait-for-recordings.sh <status URL> <poll interval seconds>}
 
 while :; do
-    # curl retries a poll that fails, so a blip in the tunnel or the proxy
-    # doesn't end the wait early. A poll that still fails leaves the answer
-    # empty, and an answer that isn't JSON leaves the flag empty.
+    # curl retries a poll that fails, so a blip in the tunnel, the proxy
+    # or the panel's database doesn't end the wait early. A poll that still
+    # fails leaves the answer empty, and an answer that isn't JSON leaves the
+    # flag empty.
     answer=$(curl -fsS --max-time 10 --retry 5 --retry-delay 10 --retry-all-errors "$url" || true)
     flag=$(jq -r '.recording' <<<"$answer" 2>/dev/null || true)
     case $flag in

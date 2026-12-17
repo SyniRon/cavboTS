@@ -101,16 +101,22 @@ The notice in the channel's chat says why. The bot keeps what it recorded
 until then, so run `/record start` again to go on. If it keeps happening:
 
 - **Nothing was heard in the first minute.** Nobody talked, or everyone was
-  muted. If people did talk, look for `voice_dropped` and
-  `voice_encryption_restarted` in the log.
-- **The connection was lost, the voice server could not be found, or the
-  encryption kept failing.** The fault is between the host and Discord. Set
-  another region on the voice channel and try again. Each `voice_dropped` line
-  in the log has a cause.
+  muted, or someone server-deafened the recorder. A server deafen lasts after
+  the recorder leaves, so undeafen it. If it was none of these, look for
+  `voice_dropped` and `voice_encryption_restarted` in the log.
+- **The connection was lost, or the voice server could not be found.** The
+  fault is between the host and Discord. Set another region on the voice
+  channel and try again. Each `voice_dropped` line in the log has a cause.
+- **The encryption kept failing.** The recorder could not decrypt the call,
+  which is not a network fault. The log has a `voice_encryption_restarted` line
+  for each time it restarted the encryption.
 - **The disk is almost full.** Less than 1 GiB is free where `RECORDINGS_DIR`
   is.
-- **The audio could not be saved.** The disk is full, or the bot can't write to
-  `RECORDINGS_DIR`. The `capture_failed` line in the log says which.
+- **The audio could not be saved.** A write to the disk failed. The
+  `capture_failed` line in the log says why.
+
+If the bot can't write to `RECORDINGS_DIR`, a recording does not start at all,
+and the log has a `recording_not_started` line.
 
 ## Run with Docker
 

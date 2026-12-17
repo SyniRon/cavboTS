@@ -553,12 +553,17 @@ export function panelApp(deps: PanelDeps) {
 	// (.github/scripts/wait-for-recordings.sh). It needs no sign-in, so it names
 	// no channel and no member. A recording a restart cut short counts until the
 	// next start closes it.
-	app.get("/recording-status", async (c) =>
-		c.json({
-			recording:
-				(await db.$count(recordings, isNull(recordings.stoppedAt))) > 0,
-		}),
-	);
+	app.get("/recording-status", async (c) => {
+		c.header("Cache-Control", "no-store");
+		try {
+			const open = await db.$count(recordings, isNull(recordings.stoppedAt));
+			return c.json({ recording: open > 0 });
+		} catch (err) {
+			log.error("panel_request_failed", { path: c.req.path, err });
+			// An error status, so the script's curl tries again.
+			return c.json({}, 503);
+		}
+	});
 
 	app.post("/auth/start", async (c) => {
 		const form = new URLSearchParams(await c.req.text());

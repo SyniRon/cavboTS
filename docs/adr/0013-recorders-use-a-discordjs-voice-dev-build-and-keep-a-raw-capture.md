@@ -19,6 +19,6 @@ to a capture. It builds the tracks once the recording has ended, as Craig does.
   `src/recording/discord.ts` knows the voice library.
 - A wrong track can be built again from the capture, for as long as the
   recording is kept. A crash loses a moment of audio, not the recording.
-- A capture is about a quarter larger than its tracks together, so a recording
-  takes over twice the disk space of its tracks. Nobody can listen to one
-  while it runs.
+- Keeping the capture more than doubles a recording's disk space. How much
+  depends on the audio: the captures measured were 1.17 to 1.67 times the size
+  of their tracks. Nobody can listen to a recording while it runs.

@@ -655,7 +655,11 @@ describe("the panel", () => {
 
 	it("tells anyone whether a recording is running, and nothing else of it", async (t) => {
 		const { browser, db } = await scene(t);
-		const status = async () => (await browser().go("/recording-status")).json();
+		const status = async () => {
+			const res = await browser().go("/recording-status");
+			assert.equal(res.cache, "no-store");
+			return res.status === 200 ? res.json() : res.status;
+		};
 		const recording = {
 			channelId: "c",
 			channelName: "Arma 1",
@@ -669,6 +673,9 @@ describe("the panel", () => {
 		assert.deepEqual(await status(), { recording: false });
 		await db.insert(recordings).values(recording);
 		assert.deepEqual(await status(), { recording: true });
+		// A redirect would pass curl -f in the deploy's wait, which then ends.
+		await db.$client.close();
+		assert.equal(await status(), 503);
 	});
 
 	it("keeps the session while the forum is down, and ends it when the forum refuses the token or two hours pass", async (t) => {
