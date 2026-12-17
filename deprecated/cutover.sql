@@ -5,6 +5,8 @@
 -- Run every command in the existing stack's compose project, since the project
 -- decides which volumes they use. They use docker-compose.yml's service names.
 --
+-- Go on to the next step only once a step has worked. If one fails, stop.
+--
 -- 1. Tell the starters of old recordings to download what they want to keep,
 --    from the Go bot's Recordings page. The copy leaves recordings out, and
 --    step 6 deletes them.
@@ -12,6 +14,8 @@
 --    prints {"recording":false}:
 --    curl https://cavbot2.7cav.us/recording-status
 --    Then wait until the starter of the last recording has downloaded it.
+--    Run the check again right before step 3. If a recording ran in the
+--    meantime, do this step again.
 -- 3. Stop the Go bot, which ends its open voice sessions.
 -- 4. Make the new tables with the TypeScript bot's image, without starting it:
 --    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
