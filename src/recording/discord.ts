@@ -161,14 +161,31 @@ async function joinVoice(
 
 			const tellSelf = ({ channelId, serverDeaf }: VoiceState) =>
 				events.self({ channelId, deaf: serverDeaf ?? false });
+			// The gateway session that this one replaced.
+			let replaced: string | null | undefined;
 			const stateChanged = (_: VoiceState, state: VoiceState) => {
-				if (state.id === me && state.guild.id === guild.id) tellSelf(state);
+				if (state.id !== me || state.guild.id !== guild.id) return;
+				// Discord's doing, not a moderator's.
+				if (!state.channelId && state.sessionId === replaced) return;
+				tellSelf(state);
+			};
+			// Discord takes the recorder out of the channel some 95 s after its
+			// session is replaced, unless the new one joins. A resume keeps the
+			// session, and is no ShardReady.
+			const sessionReplaced = () => {
+				const state = guild.voiceStates.cache.get(me);
+				if (state) tellSelf(state);
+				replaced = state?.sessionId;
+				events.dropped("new_session", false);
+				connection.rejoin(self);
 			};
 
 			stopListening = () => {
+				client.off(Events.ShardReady, sessionReplaced);
 				client.off(Events.VoiceStateUpdate, stateChanged);
 				connection.off("stateChange", changed);
 			};
+			client.on(Events.ShardReady, sessionReplaced);
 			client.on(Events.VoiceStateUpdate, stateChanged);
 			connection.on("stateChange", changed);
 			connection.on("error", (err) => {
