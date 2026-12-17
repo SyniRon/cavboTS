@@ -535,7 +535,10 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 				foxholeApi(db, deps.foxhole, withSession, foxholeOrAdmin),
 			)
 			.route("/hubs", hubsApi(deps, withSession, adminOnly))
-			.route("/recordings", recordingsApi(db, deps.recordings, withSession))
+			.route(
+				"/recordings",
+				recordingsApi(db, deps.recordings, withSession, deps.now ?? Date.now),
+			)
 			.route("/shared", sharedApi(db, deps.recordings))
 	);
 }
@@ -740,7 +743,7 @@ export function panelHandler(deps: PanelDeps) {
 	// native Request, which can't read the adapter's own, so Hono gets a clone.
 	// The adapter's default fix swaps the process's global Request and
 	// Response, which discord.js shares.
-	return getRequestListener((req) => app.fetch(req.clone()), {
+	return getRequestListener((req, env) => app.fetch(req.clone(), env), {
 		overrideGlobalObjects: false,
 	});
 }

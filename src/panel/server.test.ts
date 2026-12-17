@@ -1296,6 +1296,10 @@ describe("the Recordings API", () => {
 			assert.deepEqual(one.json(), { account });
 
 			s.milpacs.set(member.username, milpac(member, "700"));
+			s.clock.now += 29_999;
+			const early = await b.go(`/api/recordings/${id}`);
+			assert.deepEqual(early.json(), { account });
+			s.clock.now += 1;
 			const found = await b.go(`/api/recordings/${id}`);
 			assert.equal(found.status, again ? 200 : status, String(account));
 		}
@@ -1390,6 +1394,7 @@ describe("the Recordings API", () => {
 		assert.equal((await get("bytes=10-")).status, 416);
 
 		const whole = await b.go(`/api/recordings/${id}/mix`);
+		assert.equal(whole.headers.get("content-type"), "audio/ogg");
 		assert.equal(whole.headers.get("accept-ranges"), "bytes");
 		assert.equal(
 			whole.headers.get("content-disposition"),
@@ -1424,6 +1429,29 @@ describe("the Recordings API", () => {
 				await new Promise((resolve) => setTimeout(resolve, 5));
 			assert.equal(open(), 0, file);
 		}
+	});
+
+	it("fails a zip download when a track goes away during it, with one warning", async (t) => {
+		const s = await recordingScene(t);
+		const id = await s.record({ shareKey: "k" }, [ann, { ...ann, id: "802" }]);
+		truncateSync(trackPath(s.folder(id), ann.id), 2 ** 26);
+		const warn = t.mock.method(log, "warn", () => {});
+		const printed = (["error", "info"] as const).map((level) =>
+			t.mock.method(console, level, () => {}),
+		);
+		const res = await fetch(`${s.origin}/api/shared/tracks?key=k`);
+		rmSync(trackPath(s.folder(id), "802"));
+		await assert.rejects(res.arrayBuffer());
+		assert.deepEqual(
+			warn.mock.calls.map(
+				({ arguments: [msg] }: { arguments: unknown[] }) => msg,
+			),
+			["recording_download_failed"],
+		);
+		assert.deepEqual(
+			printed.map((m) => m.mock.callCount()),
+			[0, 0],
+		);
 	});
 
 	it("deletes a recording for its starter, but not while it runs or its files are built", async (t) => {

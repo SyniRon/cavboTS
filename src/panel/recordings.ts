@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
+import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
@@ -27,6 +28,8 @@ export type RecordingsDeps = {
 };
 
 type Row = typeof recordings.$inferSelect;
+
+const lookAgainAfter = 30_000;
 
 // Who a forum user is on Discord, by their milpac. "unchecked" is a milpac
 // that could not be read.
@@ -82,6 +85,8 @@ async function sendMix(
 	const sent =
 		mix && (await serveStatic({ path: mix.path })(c, async () => {}));
 	if (!sent) return c.json({ refused: "no_mix" as const }, 404);
+	// Hono's own table has no .ogg.
+	sent.headers.set("Content-Type", "audio/ogg");
 	sent.headers.set("Accept-Ranges", "bytes");
 	sent.headers.set(
 		"Content-Disposition",
@@ -90,8 +95,34 @@ async function sendMix(
 	return sent;
 }
 
-function sendTracks(
-	c: Context,
+// Cuts the download when a file goes away under it. The HTTP library would too,
+// but it prints the error's stack outside the log.
+function cutOnError(
+	zip: ReadableStream<Uint8Array>,
+	row: Row,
+	{ outgoing }: HttpBindings,
+) {
+	const chunks = zip.getReader();
+	return new ReadableStream<Uint8Array>({
+		async pull(out) {
+			try {
+				const { done, value } = await chunks.read();
+				if (done) out.close();
+				else out.enqueue(value);
+			} catch (err) {
+				// The browser left during the read.
+				if (outgoing.destroyed) return;
+				log.warn("recording_download_failed", { recording_id: row.id, err });
+				// The library cancels the body once the connection is gone.
+				outgoing.destroy();
+			}
+		},
+		cancel: (reason) => chunks.cancel(reason),
+	});
+}
+
+function sendTracks<E extends RecordingEnv>(
+	c: Context<E>,
 	row: Row,
 	{ tracks }: Awaited<ReturnType<typeof downloadsOf>>,
 ) {
@@ -104,7 +135,7 @@ function sendTracks(
 	// A HEAD drops the body without closing it.
 	return c.req.method === "HEAD"
 		? c.body(null, 200, headers)
-		: c.body(tracks.zip(), 200, headers);
+		: c.body(cutOnError(tracks.zip(), row, c.env), 200, headers);
 }
 
 // An answer here can hold a share key, or come from an address that does.
@@ -114,21 +145,26 @@ const unkept = createMiddleware(async (c, next) => {
 	await next();
 });
 
-type RecordingEnv = { Variables: { recording: Row } };
+type RecordingEnv = {
+	Bindings: HttpBindings;
+	Variables: { recording: Row };
+};
 
 export function recordingsApi(
 	db: Database,
 	deps: RecordingsDeps,
 	withSession: MiddlewareHandler<PanelEnv>,
+	now: () => number,
 ) {
-	// The sign-in's answer, or a new look when that one could have changed.
-	// Calls made together share one look.
+	// The sign-in's answer, or a new look when that one could have changed. A
+	// look can wait 5 s for the 7Cav API, so the calls within 30 s share one.
 	async function accountOf(session: Session) {
-		const last = session.discord;
-		const { account } = await last;
+		const { account } = await session.discord;
 		const changes = account === "no_discord" || account === "unchecked";
-		if (changes && session.discord === last)
+		if (changes && now() >= session.discordLookedAt + lookAgainAfter) {
+			session.discordLookedAt = now();
 			session.discord = discordAccount(deps, session.user);
+		}
 		return session.discord;
 	}
 
@@ -277,8 +313,7 @@ export function sharedApi(db: Database, deps: RecordingsDeps) {
 		key: typeof query.key === "string" ? query.key : "",
 	}));
 
-	// Compares hashes, so the time it takes tells nothing of a key, and a query
-	// that fails has no key to log.
+	// Compares hashes, so the time it takes tells nothing of a key.
 	const withShared = createMiddleware<RecordingEnv>(async (c, next) => {
 		const hash = createHash("sha256")
 			.update(c.req.query("key") ?? "")

@@ -51,6 +51,8 @@ export type Session = {
 	joinersViewer: boolean;
 	// From the sign-in, or from a later look by the Recordings page.
 	discord: Promise<DiscordAccount>;
+	// When that look began.
+	discordLookedAt: number;
 };
 
 type Pending = {
@@ -87,10 +89,10 @@ export function createSessions(now: () => number) {
 			pending.delete(id);
 			return p && now() < p.started + pendingLifetime ? p : undefined;
 		},
-		add(s: Omit<Session, "signedIn">) {
+		add(s: Omit<Session, "signedIn" | "discordLookedAt">) {
 			prune();
 			const id = newId();
-			active.set(id, { ...s, signedIn: now() });
+			active.set(id, { ...s, signedIn: now(), discordLookedAt: now() });
 			return id;
 		},
 		get(id: string): Session | "expired" | undefined {
