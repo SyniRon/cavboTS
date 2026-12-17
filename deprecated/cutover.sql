@@ -14,9 +14,11 @@
 --    prints {"recording":false}:
 --    curl https://cavbot2.7cav.us/recording-status
 --    Then wait until the starter of the last recording has downloaded it.
---    Run the check again right before step 3. If a recording ran in the
---    meantime, do this step again.
--- 3. Stop the Go bot, which ends its open voice sessions.
+--    Right before step 3, run the check again, and look at "Every recording"
+--    on the Go panel's Recordings page (/recordings?view=all, panel admins).
+--    If one is running or is new since your last look, do this step again.
+-- 3. Stop the Go bot, which ends its open voice sessions:
+--    docker compose stop cavbot2
 -- 4. Make the new tables with the TypeScript bot's image, without starting it:
 --    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
 -- 5. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
@@ -28,7 +30,8 @@
 --    The volume belongs to root, as the Go bot ran as root, so this bot can't
 --    write to it. Both bots also name a recording's folder by its ID from 1,
 --    so a new recording would land among an old one's files.
--- 7. Start the TypeScript bot.
+-- 7. Start the TypeScript bot:
+--    docker compose up -d cavbot2
 --
 -- Rows keep their Go IDs, except the change log's. A warning notice's Remove
 -- button names its warning by ID, and hub change logs name their hub.
