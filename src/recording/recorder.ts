@@ -47,6 +47,10 @@ export type VoiceEvents = {
 	repaired(): void;
 	// The recorder's own voice state.
 	self(state: { channelId: string | null; deaf: boolean }): void;
+	// Anything from the voice server: an RTCP receiver report, which it sends
+	// each second, audio, audio the call's encryption setup is not ready to
+	// let through, or something else.
+	datagram(kind: "report" | "audio" | "held" | "other"): void;
 	packet(speaker: Speaker, packet: Packet): void;
 };
 
@@ -57,6 +61,9 @@ export type Voice = {
 	undeafen(signal: AbortSignal): Promise<unknown>;
 	chime(): void;
 	rejoin(): void;
+	// Opens a fresh connection to the voice server, which sets the call's
+	// encryption up again.
+	renew(): void;
 	leave(): void;
 };
 
@@ -70,6 +77,11 @@ const repairLimit = 5;
 // Under a minute, so the first minute's silence can't end a recording while
 // its lift is under way.
 const liftLimit = 30_000;
+// The library notices neither a voice server that sends nothing nor an
+// encryption setup that does not get ready. 7 beats are 3.5 s.
+const beat = 500;
+const silentBeats = 7;
+const heldBeats = 7;
 
 // Not audio. While a dropped socket resumes, the library hands over a packet
 // or two still encrypted, marked by their last two bytes. Some voice servers
@@ -114,6 +126,17 @@ export async function startRecording(
 	// Undefined until a minute with audio in it.
 	let quietMinutes: number | undefined;
 	let quietTold = false;
+	// Unarmed until a report on this socket, as a voice server might send none.
+	let armed = false;
+	let sent = false;
+	let silent = 0;
+	// Beats with held audio since audio last got through.
+	let held = 0;
+	let holding = false;
+	function resetWatch() {
+		sent = holding = false;
+		silent = held = 0;
+	}
 
 	function tell(event: RecordingEvent) {
 		const { type, ...fields } = event;
@@ -138,6 +161,9 @@ export async function startRecording(
 		});
 		const { told } = drop;
 		drop = undefined;
+		resetWatch();
+		// Only a resume keeps the socket.
+		if (told) armed = false;
 		if (recovered && told) tell({ type: "reconnected" });
 	}
 
@@ -171,6 +197,7 @@ export async function startRecording(
 
 	async function finish(reason?: EndReason) {
 		clearInterval(minutes);
+		clearInterval(beats);
 		liftEnded();
 		voice.leave();
 		endDrop(false);
@@ -198,6 +225,37 @@ export async function startRecording(
 		}, connectLimit);
 	}
 
+	function dropped(cause: string, resuming: boolean) {
+		if (!live) return;
+		if (!drop) {
+			drop = { at: performance.now(), causes: new Set(), told: false };
+			awaitReady(retries);
+		}
+		drop.causes.add(cause);
+		if (resuming || drop.told) return;
+		drop.told = true;
+		tell({ type: "reconnecting" });
+	}
+
+	// The library thinks it is connected, so this drops the connection.
+	function lost(cause: string) {
+		dropped(cause, false);
+		voice.renew();
+	}
+
+	const beats = setInterval(() => {
+		if (drop || deaf) return resetWatch();
+		silent = sent ? 0 : silent + 1;
+		if (holding) held++;
+		sent = holding = false;
+		if (armed && silent === silentBeats) lost("voice_server_silent");
+		// The fresh connection is Ready before its encryption is.
+		else if (held === heldBeats) {
+			if (++repairs === repairLimit) end("encryption_failed");
+			else lost("encryption_stalled");
+		}
+	}, beat);
+
 	const minutes = setInterval(() => {
 		if (drop) return;
 		if (heard) {
@@ -211,17 +269,7 @@ export async function startRecording(
 	}, minute);
 
 	voice.listen({
-		dropped(cause, resuming) {
-			if (!live) return;
-			if (!drop) {
-				drop = { at: performance.now(), causes: new Set(), told: false };
-				awaitReady(retries);
-			}
-			drop.causes.add(cause);
-			if (resuming || drop.told) return;
-			drop.told = true;
-			tell({ type: "reconnecting" });
-		},
+		dropped,
 		ready: () => endDrop(true),
 		closed: () => end("connection_lost"),
 		serverNotFound: () => end("server_not_found"),
@@ -239,10 +287,20 @@ export async function startRecording(
 			if (liftEnded()) return;
 			tell({ type: deaf ? "deafened" : "undeafened" });
 		},
+		datagram(kind) {
+			sent = true;
+			if (kind === "report") armed = true;
+			else if (kind === "held") holding = true;
+			else if (kind === "audio") {
+				holding = false;
+				held = 0;
+			}
+		},
 		packet(speaker, packet) {
 			if (!live || unplayable(packet.payload)) return;
 			heard = true;
-			if (!packet.payload.equals(silence)) repairs = 0;
+			// The library lets silence through while its encryption is not ready.
+			if (!packet.payload.equals(silence)) repairs = held = 0;
 			capture.packet(speaker, packet);
 		},
 	});

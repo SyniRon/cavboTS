@@ -62,6 +62,7 @@ async function scene({
 			},
 			chime: () => did.push("chime"),
 			rejoin: () => did.push("rejoin"),
+			renew: () => did.push("renew"),
 			leave: () => did.push("leave"),
 		}),
 		(event: RecordingEvent) =>
@@ -131,6 +132,56 @@ describe("a dropped connection", () => {
 			"reconnected",
 			"reconnecting",
 			"connection_lost",
+		]);
+	});
+
+	it("starts when nothing comes from the voice server for 3.5 s, once a report has", async () => {
+		const { voice, heard, did, tick, stop } = await scene();
+		tick(10 * second);
+		for (let i = 0; i < 10; i++) {
+			tick(second);
+			voice.datagram("report");
+		}
+		voice.dropped("socket_closed", true);
+		voice.ready();
+		tick(3 * second);
+		assert.deepEqual(heard, []);
+		tick(second);
+		assert.deepEqual(heard, ["reconnecting"]);
+		assert.deepEqual(did, ["chime", "renew"]);
+		await stop();
+	});
+
+	it("starts when the call's encryption setup holds back 3.5 s of audio, and ends at the fifth with none heard", async () => {
+		const { voice, heard, did, tick, all } = await scene();
+		const beats = (count: number, kind: "report" | "audio" | "held") => {
+			for (let i = 0; i < count; i++) {
+				voice.datagram(kind);
+				tick(second / 2);
+			}
+		};
+		const renewals = () => did.filter((call) => call === "renew").length;
+		for (let i = 0; i < 10; i++) {
+			beats(1, "held");
+			beats(1, "audio");
+		}
+		// A speaker who stops while the setup finishes.
+		beats(1, "held");
+		beats(10, "report");
+		beats(1, "audio");
+		assert.deepEqual(heard, []);
+
+		for (let i = 1; i < 5; i++) {
+			beats(6, "held");
+			assert.equal(renewals(), i - 1);
+			beats(1, "held");
+			assert.equal(renewals(), i);
+			voice.ready();
+		}
+		beats(7, "held");
+		assert.deepEqual(await all(), [
+			...Array(4).fill(["reconnecting", "reconnected"]).flat(),
+			"encryption_failed",
 		]);
 	});
 
@@ -287,6 +338,7 @@ it("ends a recording it cannot write", async () => {
 			undeafen: async () => {},
 			chime() {},
 			rejoin() {},
+			renew() {},
 			leave() {},
 		}),
 		heard.resolve,
@@ -310,6 +362,7 @@ it("leaves the channel when its directory can't be made", async () => {
 				undeafen: async () => {},
 				chime() {},
 				rejoin() {},
+				renew() {},
 				leave() {
 					left = true;
 				},
