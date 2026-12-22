@@ -1476,14 +1476,21 @@ describe("the Recordings API", () => {
 					return false;
 				}
 			}).length;
+		const until = async (done: () => boolean) => {
+			for (let i = 0; i < 200 && !done(); i++)
+				await new Promise((resolve) => setTimeout(resolve, 5));
+		};
 		for (const file of ["mix", "tracks"]) {
 			const leave = new AbortController();
+			// A download left open keeps the test process from ever exiting.
+			t.after(() => leave.abort());
 			const res = await fetch(`${s.origin}/api/shared/${file}?key=k`, leave);
 			await res.body?.getReader().read();
+			// The zip sends a track's header before the track's file is open.
+			await until(() => open() === 1);
 			assert.equal(open(), 1, file);
 			leave.abort();
-			for (let i = 0; i < 200 && open(); i++)
-				await new Promise((resolve) => setTimeout(resolve, 5));
+			await until(() => open() === 0);
 			assert.equal(open(), 0, file);
 		}
 	});
