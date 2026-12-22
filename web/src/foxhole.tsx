@@ -197,12 +197,13 @@ const saveLabels = {
 
 function logDetail(row: LogRow): ReactNode {
 	if (row.type === "report") {
-		const { changed, skipped, failed, notAttempted } = row.counts;
+		const { changed, skipped, failed, notAttempted, addedNobody } = row.counts;
 		const parts = [
 			changed && `changed ${changed}`,
 			skipped && `skipped ${skipped}`,
 			failed && `failed ${failed}`,
 			notAttempted && `${notYetLabel(row).toLowerCase()} ${notAttempted}`,
+			addedNobody && `added nobody ${addedNobody}`,
 			row.outcome === "stopped" && `stopped by ${row.stoppedBy}`,
 			row.outcome === "running" && "running",
 			row.outcome === "restart" && "cut off before it ended",

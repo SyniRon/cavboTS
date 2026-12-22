@@ -12,6 +12,7 @@ import {
 	plan,
 	roleNames,
 	rosterRows,
+	unmatchedOf,
 } from "./core.ts";
 
 const roleIds = { internal: "ri", external: "re" };
@@ -258,6 +259,41 @@ describe("planning a Foxhole action", () => {
 				["internal", "kilo", "not-holding"],
 				["internal", "zulu", true],
 			],
+		);
+	});
+
+	it("adds a roster once per Discord ID under each trooper's forum name, and sets aside those with none", () => {
+		const spec = {
+			kind: "roster_add",
+			unit: "D/ACD",
+			troopers: [
+				{ trooper: "Kilo.K", memberId: "d" },
+				{ trooper: "None.N" },
+				{ trooper: "Kilo.K", memberId: "d" },
+				{ trooper: "Alpha.A", memberId: "b" },
+				{ trooper: "Ex.X", memberId: "x" },
+			],
+		} as const;
+		assert.deepEqual(
+			plan(spec, members, recs, roleIds).map((p) => [p.trooper, p.skip]),
+			[
+				["Kilo.K", undefined],
+				["Alpha.A", "holding"],
+				["Ex.X", "left"],
+			],
+		);
+		assert.deepEqual(unmatchedOf(spec), [
+			{ trooper: "None.N", reason: "no-discord" },
+		]);
+		const lines = [{ line: 2, text: "zz", reason: "no-match" }] as const;
+		assert.deepEqual(
+			unmatchedOf({
+				kind: "add",
+				role: "internal",
+				memberIds: [],
+				unmatched: lines,
+			}),
+			lines,
 		);
 	});
 

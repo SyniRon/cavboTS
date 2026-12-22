@@ -1,4 +1,4 @@
-import type { FoxholeRole } from "../../src/foxhole/core.ts";
+import type { FoxholeRole, UnmatchedLine } from "../../src/foxhole/core.ts";
 import type { FoxholePage, Preview, PreviewBody } from "./api.ts";
 
 export type Holder = FoxholePage["holders"][number];
@@ -59,23 +59,51 @@ export const matches = (h: Holder, search: string) => {
 };
 
 // The add Confirm's member IDs: each line's member and each line's pick.
-// `gets` counts the distinct members who would get the role.
+// `gets` counts the distinct members who would get the role, and
+// `unmatched` holds each line that adds nobody, for the report.
 export function addConfirm(
 	lines: readonly PastedLine[],
 	picks: ReadonlyMap<number, string>,
 ) {
-	const ids = new Set<string>();
+	// Each member's first line.
+	const first = new Map<string, number>();
 	const gets = new Set<string>();
+	const unmatched: UnmatchedLine[] = [];
 	for (const line of lines) {
+		const { text } = line;
 		const match =
 			line.result === "pick"
 				? line.choices.find((c) => c.memberId === picks.get(line.line))
 				: "memberId" in line
 					? line
 					: undefined;
-		if (!match) continue;
-		ids.add(match.memberId);
-		if (match.result === "gets") gets.add(match.memberId);
+		if (match) {
+			const sameAs = first.get(match.memberId);
+			if (sameAs !== undefined)
+				unmatched.push({
+					line: line.line,
+					text,
+					reason: "same-member",
+					sameAs,
+				});
+			else first.set(match.memberId, line.line);
+			if (match.result === "gets") gets.add(match.memberId);
+		} else if (line.result === "pick")
+			unmatched.push({
+				line: line.line,
+				text,
+				reason: "none-picked",
+				matches: line.choices.length,
+			});
+		else if (line.result === "too-many")
+			unmatched.push({
+				line: line.line,
+				text,
+				reason: "too-many",
+				matches: line.matches,
+			});
+		else if (line.result === "no-match" || line.result === "no-such-id")
+			unmatched.push({ line: line.line, text, reason: line.result });
 	}
-	return { memberIds: [...ids], gets: gets.size };
+	return { memberIds: [...first.keys()], gets: gets.size, unmatched };
 }

@@ -23,6 +23,7 @@ import {
 	type ReportMember,
 	type RoleIds,
 	type Unit,
+	type Unmatched,
 } from "./core.ts";
 
 type Reader = Pick<Database, "select">;
@@ -258,7 +259,12 @@ export async function startReport(
 		roles: FoxholeRole[];
 		unit?: Unit["name"];
 		retryOf?: number;
-		members: readonly (Names & { id: string; role: FoxholeRole })[];
+		members: readonly (Names & {
+			id: string;
+			role: FoxholeRole;
+			trooper?: string;
+		})[];
+		unmatched?: Unmatched[];
 	},
 	by: Editor,
 ) {
@@ -271,14 +277,16 @@ export async function startReport(
 			unit: start.unit,
 			retryOf: start.retryOf,
 			members: start.members.map(
-				({ id, displayName, username, role }): ReportMember => ({
+				({ id, displayName, username, role, trooper }): ReportMember => ({
 					id,
 					displayName,
 					username,
 					role,
+					...(trooper !== undefined && { trooper }),
 					result: "pending",
 				}),
 			),
+			unmatched: start.unmatched,
 		})
 		.returning({ id: foxholeReports.id });
 	if (!row) throw new Error("the report insert returned no row");

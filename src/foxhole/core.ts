@@ -311,17 +311,44 @@ export function rosterRows(
 		);
 }
 
+// A roster add's trooper as its Confirm posts them: their forum username,
+// and the Discord ID their milpac names, if any.
+export type RosterTrooper = { trooper: string; memberId?: string };
+
+// An add's pasted line that adds nobody, and why. sameAs is the line that
+// named the member first, and matches counts the members a line matched.
+export type UnmatchedLine = { line: number; text: string } & (
+	| { reason: "no-match" | "no-such-id" }
+	| { reason: "same-member"; sameAs: number }
+	| { reason: "too-many" | "none-picked"; matches: number }
+);
+
+// What a Confirm sets aside, which its report keeps beside the members: an
+// add's lines that add nobody, and a roster add's troopers with no Discord
+// account.
+export type Unmatched =
+	| UnmatchedLine
+	| { trooper: string; reason: "no-discord" };
+
 export type ActionKind = "add" | "removal" | "roster_add" | "purge" | "re_add";
 
 // One member's change of one role, as a purge's or re-add's Confirm posts it.
 export type RoleChange = { id: string; role: FoxholeRole };
 
-// What a preview plans and a Confirm posts. A Confirm's memberIds, or for a
-// purge and a re-add its pairs, are what its preview showed, and the action
-// changes only those.
+// What a preview plans and a Confirm posts. A Confirm's memberIds, troopers
+// or pairs are what its preview showed, and the action changes only those.
 export type ActionSpec =
-	| { kind: "add"; role: FoxholeRole; memberIds: readonly string[] }
-	| { kind: "roster_add"; unit: Unit["name"]; memberIds: readonly string[] }
+	| {
+			kind: "add";
+			role: FoxholeRole;
+			memberIds: readonly string[];
+			unmatched?: readonly UnmatchedLine[];
+	  }
+	| {
+			kind: "roster_add";
+			unit: Unit["name"];
+			troopers: readonly RosterTrooper[];
+	  }
 	| {
 			kind: "removal";
 			role: FoxholeRole;
@@ -378,11 +405,15 @@ export function actionName(
 	}
 }
 
+// A roster add's "left" may be a trooper who never joined, so the page says
+// "not in the server" for it.
 export type SkipReason = "not-holding" | "holding" | "left";
 
 export type PlannedChange = Names & {
 	id: string;
 	role: FoxholeRole;
+	// A roster add's trooper's forum username.
+	trooper?: string;
 	// Set when the snapshot shows the change has nothing to do.
 	skip?: SkipReason;
 	clearApproval?: true;
@@ -426,9 +457,17 @@ export function plan(
 		case "add":
 			changes = distinct(spec.memberIds).map((id) => change(id, spec.role));
 			break;
-		case "roster_add":
-			changes = distinct(spec.memberIds).map((id) => change(id, "internal"));
+		case "roster_add": {
+			const troopers = new Map<string, string>();
+			for (const { trooper, memberId } of spec.troopers)
+				if (memberId && !troopers.has(memberId))
+					troopers.set(memberId, trooper);
+			changes = [...troopers].map(([id, trooper]) => ({
+				...change(id, "internal"),
+				trooper,
+			}));
 			break;
+		}
 		case "removal": {
 			const clear = new Set(spec.clearApprovals);
 			changes = sorted(
@@ -471,6 +510,15 @@ export function plan(
 	return changes;
 }
 
+export const unmatchedOf = (spec: ActionSpec): Unmatched[] =>
+	spec.kind === "add"
+		? [...(spec.unmatched ?? [])]
+		: spec.kind === "roster_add"
+			? spec.troopers.flatMap(({ trooper, memberId }) =>
+					memberId ? [] : [{ trooper, reason: "no-discord" as const }],
+				)
+			: [];
+
 export type MemberResult =
 	| { result: "pending" }
 	| { result: "changed"; approvalCleared?: boolean }
@@ -481,6 +529,7 @@ export type MemberResult =
 export type ReportMember = Names & {
 	id: string;
 	role: FoxholeRole;
+	trooper?: string;
 } & MemberResult;
 
 // The members a Retry acts on: those the action failed on, then those it

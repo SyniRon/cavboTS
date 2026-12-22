@@ -123,6 +123,47 @@ describe("the Foxhole runtime", () => {
 		assert.equal(sc.runtime.status(), undefined);
 	});
 
+	it("keeps in the report what its Confirm set aside, and a roster trooper's forum name", async (t) => {
+		const sc = await scene(t, [member("1")]);
+		await started(
+			await sc.runtime.start(
+				{
+					kind: "roster_add",
+					unit: "D/ACD",
+					troopers: [
+						{ trooper: "One.O", memberId: "1" },
+						{ trooper: "Two.T", memberId: "2" },
+						{ trooper: "None.N" },
+					],
+				},
+				by,
+			),
+		).ended;
+		const roster = await report(sc.db);
+		assert.deepEqual(
+			roster.members.map((m) => [m.id, m.trooper, m.result]),
+			[
+				["1", "One.O", "changed"],
+				["2", "Two.T", "skipped"],
+			],
+		);
+		assert.deepEqual(roster.unmatched, [
+			{ trooper: "None.N", reason: "no-discord" },
+		]);
+
+		const lines = [
+			{ line: 2, text: "zz", reason: "no-match" },
+			{ line: 3, text: "one", reason: "same-member", sameAs: 1 },
+		] as const;
+		await started(
+			await sc.runtime.start(
+				{ kind: "add", role: "external", memberIds: ["1"], unmatched: lines },
+				by,
+			),
+		).ended;
+		assert.deepEqual((await report(sc.db)).unmatched, lines);
+	});
+
 	it("needs only the roles a purge's posted changes name", async (t) => {
 		const sc = await scene(t, [member("1", ["ri"])]);
 		sc.discord.roleIds = () => ({ internal: "ri" });

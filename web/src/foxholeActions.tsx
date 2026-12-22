@@ -29,7 +29,6 @@ import { MemberListWait } from "./status.tsx";
 
 export type Tab = "holders" | "norole" | "actions" | "log";
 type Report = NonNullable<FoxholePage["latestReport"]>;
-type Change = Preview["changes"][number];
 
 const refusals = {
 	"too-many-lines":
@@ -169,6 +168,23 @@ const skipWords = {
 	},
 };
 
+type UnmatchedLine = Extract<Report["unmatched"][number], { line: number }>;
+
+const unmatchedWords = (u: UnmatchedLine) => {
+	switch (u.reason) {
+		case "no-match":
+			return "no member matches";
+		case "no-such-id":
+			return "no member has this ID";
+		case "same-member":
+			return `same member as line ${u.sameAs}`;
+		case "too-many":
+			return `matched ${u.matches} members`;
+		case "none-picked":
+			return `matched ${u.matches} members, none picked`;
+	}
+};
+
 // The names of members changing a role, by role when there are two.
 const byRole = <M extends { role: FoxholeRole; displayName: string }>(
 	ms: readonly M[],
@@ -184,20 +200,27 @@ const byRole = <M extends { role: FoxholeRole; displayName: string }>(
 		),
 	);
 
-// The members a report failed on, never attempted, skipped and changed.
+// The members a report failed on, never attempted, skipped and changed, a
+// roster add's by forum username, then an add's lines that added nobody.
 export function ReportLists({ report }: { report: Report }) {
 	const multi = report.roles.length > 1;
-	const failed = report.members.flatMap((m) =>
-		m.result === "failed" ? [m] : [],
+	const named = report.members.map((m) =>
+		m.trooper ? { ...m, displayName: m.trooper } : m,
 	);
-	const skipped = report.members.flatMap((m) =>
-		m.result === "skipped" ? [m] : [],
-	);
-	const changed = report.members.flatMap((m) =>
-		m.result === "changed" ? [m] : [],
-	);
+	const failed = named.flatMap((m) => (m.result === "failed" ? [m] : []));
+	const skipped = named.flatMap((m) => (m.result === "skipped" ? [m] : []));
+	const changed = named.flatMap((m) => (m.result === "changed" ? [m] : []));
 	const cleared = changed.filter((m) => m.approvalCleared);
-	const pending = report.members.filter((m) => m.result === "pending");
+	const pending = named.filter((m) => m.result === "pending");
+	const noDiscord = report.unmatched.flatMap((u) =>
+		"trooper" in u ? [{ displayName: u.trooper }] : [],
+	);
+	const lines = report.unmatched.flatMap((u) => ("line" in u ? [u] : []));
+	// A roster trooper may never have joined.
+	const words =
+		report.kind === "roster_add"
+			? { ...skipWords.report, left: () => "not in the server" }
+			: skipWords.report;
 	return (
 		<>
 			{failed.length > 0 && (
@@ -220,28 +243,37 @@ export function ReportLists({ report }: { report: Report }) {
 					lines={byRole(pending, multi)}
 				/>
 			)}
-			{skipped.length > 0 && (
+			{skipped.length + noDiscord.length > 0 && (
 				<List
 					title="Skipped"
-					count={skipped.length}
-					lines={groupBy(skipped, (m) => `${m.role} ${m.skip}`).map(
-						([, group]) => {
-							const [first] = group;
-							return (
-								first && (
+					count={skipped.length + noDiscord.length}
+					lines={[
+						...groupBy(skipped, (m) => `${m.role} ${m.skip}`).map(
+							([, group]) => {
+								const [first] = group;
+								return (
+									first && (
+										<>
+											{nameList(group)}{" "}
+											<span className="off">
+												{words[first.skip](group.length, roleLabel[first.role])}
+											</span>
+										</>
+									)
+								);
+							},
+						),
+						...(noDiscord.length
+							? [
 									<>
-										{nameList(group)}{" "}
+										{nameList(noDiscord)}{" "}
 										<span className="off">
-											{skipWords.report[first.skip](
-												group.length,
-												roleLabel[first.role],
-											)}
+											no Discord account on their milpac
 										</span>
-									</>
-								)
-							);
-						},
-					)}
+									</>,
+								]
+							: []),
+					]}
 				/>
 			)}
 			{changed.length > 0 && (
@@ -259,6 +291,20 @@ export function ReportLists({ report }: { report: Report }) {
 								]
 							: []),
 					]}
+				/>
+			)}
+			{lines.length > 0 && (
+				<List
+					title="Added nobody"
+					count={lines.length}
+					lines={lines.map((u) => (
+						<>
+							<code>{u.text}</code>{" "}
+							<span className="off">
+								line {u.line}, {unmatchedWords(u)}
+							</span>
+						</>
+					))}
 				/>
 			)}
 		</>
@@ -282,7 +328,9 @@ export function RetryReport({
 			? retry.text.split("\n").length
 			: retry.kind === "purge" || retry.kind === "re_add"
 				? new Set(retry.pairs?.map((p) => p.id)).size
-				: (retry.memberIds?.length ?? 0);
+				: retry.kind === "roster_add"
+					? (retry.troopers?.length ?? 0)
+					: retry.memberIds.length;
 	return (
 		<div className="inline">
 			<Button
@@ -781,15 +829,22 @@ function ChangesPreview({ preview }: { preview: Preview }) {
 // for a purge and a re-add, which change two.
 function confirmBody(
 	body: PreviewBody,
-	changes: readonly Change[],
-	addIds: string[],
+	preview: Preview,
+	add: ReturnType<typeof addConfirm>,
 	retryOf: number | undefined,
 ): ActionBody {
+	const { changes } = preview;
 	const memberIds = changes.map((c) => c.id);
 	const pairs = changes.map(({ id, role }) => ({ id, role }));
 	switch (body.kind) {
 		case "add":
-			return { kind: "add", role: body.role, memberIds: addIds, retryOf };
+			return {
+				kind: "add",
+				role: body.role,
+				memberIds: add.memberIds,
+				unmatched: add.unmatched,
+				retryOf,
+			};
 		case "removal":
 			return {
 				kind: "removal",
@@ -799,7 +854,21 @@ function confirmBody(
 				retryOf,
 			};
 		case "roster_add":
-			return { kind: "roster_add", unit: body.unit, memberIds, retryOf };
+			return {
+				kind: "roster_add",
+				unit: body.unit,
+				// A Retry's preview has no roster, only its changes.
+				troopers: preview.roster
+					? preview.roster.map(({ trooper, memberId }) => ({
+							trooper,
+							...(memberId && { memberId }),
+						}))
+					: changes.map((c) => ({
+							trooper: c.trooper ?? c.displayName,
+							memberId: c.id,
+						})),
+				retryOf,
+			};
 		case "purge":
 			return { kind: "purge", scope: body.scope, pairs, retryOf };
 		case "re_add":
@@ -888,9 +957,7 @@ function PreviewBlock({
 							className={danger ? "danger" : undefined}
 							disabled={running || actions.start.isPending}
 							onClick={() =>
-								actions.start.mutate(
-									confirmBody(body, preview.changes, add.memberIds, retry?.id),
-								)
+								actions.start.mutate(confirmBody(body, preview, add, retry?.id))
 							}
 						>
 							{retry ? `Retry ${members(n)}` : confirmLabel(body, preview, n)}

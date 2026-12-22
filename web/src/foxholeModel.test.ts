@@ -53,11 +53,30 @@ describe("the add Confirm", () => {
 		assert.equal(gets, 2);
 	});
 
+	it("posts each line that adds nobody, with why", () => {
+		const same = { line: 3, text: "a", reason: "same-member", sameAs: 1 };
+		const zz = { line: 4, text: "zz", reason: "no-match" };
+		assert.deepEqual(
+			addConfirm(
+				lines,
+				new Map([
+					[5, "5"],
+					[6, "5"],
+				]),
+			).unmatched,
+			[same, zz, { line: 6, text: "pell.r", reason: "same-member", sameAs: 5 }],
+		);
+		assert.deepEqual(addConfirm(lines, new Map()).unmatched, [
+			same,
+			zz,
+			{ line: 5, text: "pell", reason: "none-picked", matches: 2 },
+			{ line: 6, text: "pell.r", reason: "none-picked", matches: 2 },
+		]);
+	});
+
 	it("leaves out a pick line with no pick, and a pick that already holds the role gets nothing", () => {
-		assert.deepEqual(addConfirm(lines, new Map()), {
-			memberIds: ["1", "2"],
-			gets: 1,
-		});
+		const { memberIds, gets } = addConfirm(lines, new Map());
+		assert.deepEqual({ memberIds, gets }, { memberIds: ["1", "2"], gets: 1 });
 		assert.equal(addConfirm(lines, new Map([[5, "6"]])).gets, 1);
 	});
 });

@@ -152,10 +152,10 @@ from public.foxhole_change_log
 where report is null;
 
 -- An action that a restart or a partial member list cut off has no outcome
--- here. Left out, since a report has no place for them: troopers with no Discord
--- account, and an add's pasted lines that matched nobody.
+-- here. Troopers with no Discord account, and an add's pasted lines that added
+-- nobody, go to unmatched.
 insert into bot.foxhole_reports (id, kind, roles, unit, forum_user_id, forum_username,
-  started_at, ended_at, outcome, stopped_by, members)
+  started_at, ended_at, outcome, stopped_by, members, unmatched)
 overriding system value
 select id, action,
   case
@@ -175,6 +175,7 @@ select id, action,
           'displayName', coalesce(nullif(m ->> 'display_name', ''), nullif(m ->> 'trooper', ''), m ->> 'id'),
           'username', m -> 'username',
           'role', m -> 'role',
+          'trooper', nullif(m ->> 'trooper', ''),
           'result', result,
           'skip', case m ->> 'skip' when 'not-in-server' then 'left' else m ->> 'skip' end,
           'failure', m -> 'failure',
@@ -191,6 +192,21 @@ select id, action,
     cross join jsonb_array_elements(coalesce(nullif(members, 'null'), '[]'))
       with ordinality as t (m, place)
     where m ->> 'id' <> ''
+  ),
+  (
+    select coalesce(jsonb_agg(u order by list, place), '[]')
+    from (
+      select 1, place, jsonb_build_object('trooper', m -> 'trooper', 'reason', 'no-discord')
+      from jsonb_array_elements(coalesce(nullif(diff -> 'skipped', 'null'), '[]'))
+        with ordinality as t (m, place)
+      where m ->> 'id' = '' and m ->> 'skip' = 'no-discord'
+      union all
+      select 2, place, jsonb_strip_nulls(jsonb_build_object(
+        'line', l -> 'line', 'text', l -> 'text', 'reason', l -> 'reason',
+        'sameAs', l -> 'same_as', 'matches', l -> 'matches'))
+      from jsonb_array_elements(coalesce(nullif(diff -> 'added_nobody', 'null'), '[]'))
+        with ordinality as t (l, place)
+    ) as unmatched (list, place, u)
   )
 from public.foxhole_change_log
 where report is not null;
