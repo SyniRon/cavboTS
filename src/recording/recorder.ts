@@ -53,8 +53,8 @@ export type VoiceEvents = {
 export type Voice = {
 	// Reports what is already so, then what changes.
 	listen(events: VoiceEvents): void;
-	// Lifts the recorder's server deafen.
-	undeafen(): Promise<unknown>;
+	// Lifts the recorder's server deafen, unless `signal` calls it off first.
+	undeafen(signal: AbortSignal): Promise<unknown>;
 	chime(): void;
 	rejoin(): void;
 	leave(): void;
@@ -106,7 +106,9 @@ export async function startRecording(
 	let deaf = false;
 	// Until listen() has reported the recorder's voice state at the join.
 	let joining = true;
-	let lifting: NodeJS.Timeout | undefined;
+	let lifting:
+		| { deadline: NodeJS.Timeout; request: AbortController }
+		| undefined;
 	let repairs = 0;
 	let heard = false;
 	// Undefined until a minute with audio in it.
@@ -144,20 +146,32 @@ export async function startRecording(
 	// later is a person's choice, and stays.
 	function lift() {
 		log.info("recorder_joined_deafened", line);
-		lifting = setTimeout(() => notLifted("timed_out"), liftLimit);
-		voice.undeafen().catch((err) => notLifted("refused", err));
+		const request = new AbortController();
+		lifting = {
+			deadline: setTimeout(() => notLifted("timed_out"), liftLimit),
+			request,
+		};
+		voice
+			.undeafen(request.signal)
+			.catch((err) => notLifted("refused", { err }));
 	}
-	function notLifted(step: "refused" | "timed_out", err?: unknown) {
-		if (!live || !lifting) return;
-		clearTimeout(lifting);
+	// A request still queued must not lift a deafen that a person puts on later.
+	function liftEnded() {
+		if (!lifting) return false;
+		clearTimeout(lifting.deadline);
+		lifting.request.abort();
 		lifting = undefined;
-		log.error(`recorder_deafen_lift_${step}`, { ...line, err });
+		return true;
+	}
+	function notLifted(step: "refused" | "timed_out", fields?: { err: unknown }) {
+		if (!live || !liftEnded()) return;
+		log.error(`recorder_deafen_lift_${step}`, { ...line, ...fields });
 		tell({ type: "deafened" });
 	}
 
 	async function finish(reason?: EndReason) {
 		clearInterval(minutes);
-		clearTimeout(lifting);
+		liftEnded();
 		voice.leave();
 		endDrop(false);
 		// A write that failed is already logged.
@@ -222,11 +236,7 @@ export async function startRecording(
 			if (state.deaf === deaf) return;
 			deaf = state.deaf;
 			if (joining) return lift();
-			if (lifting) {
-				clearTimeout(lifting);
-				lifting = undefined;
-				return;
-			}
+			if (liftEnded()) return;
 			tell({ type: deaf ? "deafened" : "undeafened" });
 		},
 		packet(speaker, packet) {

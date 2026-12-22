@@ -42,11 +42,12 @@ async function scene({
 	undeafen = async () => {},
 }: {
 	deaf?: boolean;
-	undeafen?: () => Promise<unknown>;
+	undeafen?: (signal: AbortSignal) => Promise<unknown>;
 } = {}) {
 	const heard: string[] = [];
 	const did: string[] = [];
 	let voice: VoiceEvents | undefined;
+	let lift: AbortSignal | undefined;
 	const recording = await startRecording(
 		{ channelId: "vc", dir, recorder: 1 },
 		async () => ({
@@ -54,9 +55,10 @@ async function scene({
 				voice = events;
 				events.self({ ...here, deaf });
 			},
-			undeafen() {
+			undeafen(signal) {
 				did.push("undeafen");
-				return undeafen();
+				lift = signal;
+				return undeafen(signal);
 			},
 			chime: () => did.push("chime"),
 			rejoin: () => did.push("rejoin"),
@@ -72,6 +74,8 @@ async function scene({
 		voice,
 		heard,
 		did,
+		// Whether the lift's request is called off.
+		liftCancelled: () => lift?.aborted,
 		say: (payload = speech) => packet(ann, { payload, timestamp: 0 }),
 		tick: (ms: number) => mock.timers.tick(ms),
 		// What it heard by the time everything is on disk, if it has ended.
@@ -166,8 +170,13 @@ describe("the recorder's own voice state", () => {
 
 describe("a server deafen the recorder joins with", () => {
 	it("is lifted and not told, but one after it is told and kept", async () => {
-		const { voice, heard, did, stop } = await scene({ deaf: true });
+		// The lift waits on a rate limit while a moderator undeafens and deafens.
+		const { voice, heard, did, liftCancelled, stop } = await scene({
+			deaf: true,
+			undeafen: () => new Promise(() => {}),
+		});
 		voice.self(here);
+		assert.ok(liftCancelled());
 		voice.self({ ...here, deaf: true });
 		assert.deepEqual(heard, ["deafened"]);
 		assert.equal(did.filter((call) => call === "undeafen").length, 1);
@@ -188,10 +197,14 @@ describe("a server deafen the recorder joins with", () => {
 	] as const)
 		it(`is told and goes to Sentry when ${failure}`, async () => {
 			const error = mock.method(log, "error", () => {});
-			const { heard, tick, all } = await scene({ deaf: true, undeafen });
+			const { heard, tick, liftCancelled, all } = await scene({
+				deaf: true,
+				undeafen,
+			});
 			tick(30 * second);
 			await new Promise(setImmediate);
 			assert.deepEqual(heard, ["deafened"]);
+			assert.ok(liftCancelled());
 			tick(30 * second);
 			assert.deepEqual(await all(), ["deafened", "no_audio"]);
 			assert.deepEqual(

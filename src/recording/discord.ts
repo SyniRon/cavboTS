@@ -208,10 +208,11 @@ async function joinVoice(
 			changed(joined, connection.state);
 		},
 		// A recorder can't undeafen itself, so the bot does.
-		undeafen: () =>
+		undeafen: (signal) =>
 			bot.rest.patch(Routes.guildMember(guild.id, me), {
 				body: { deaf: false },
 				reason: "A server deafen left from an earlier recording",
+				signal,
 			}),
 		chime() {
 			connection.subscribe(player);
