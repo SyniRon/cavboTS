@@ -144,10 +144,12 @@ async function joinVoice(
 						),
 					)
 					// It ends this subscription. Only a recording's first is logged.
+					// The library throws only for a wrong key, or for DAVE failures
+					// it can't repair, so the speaker is lost.
 					.on("error", (err) => {
 						if (unreadable) return;
 						unreadable = true;
-						log.warn("voice_packet_unreadable", { ...line, err });
+						log.error("voice_packet_unreadable", { ...line, err });
 					})
 					// "start" comes only after a pause, so it misses a speaker who goes on.
 					.on("close", () => {

@@ -15,6 +15,14 @@ export type EndReason =
 	| "no_audio"
 	| "write_failed";
 
+// The ends that go to Sentry, each as its own issue. A silent first minute is
+// most often an empty or muted channel, and a failed write is already sent.
+const faults = new Set<EndReason>([
+	"connection_lost",
+	"server_not_found",
+	"encryption_failed",
+]);
+
 export type RecordingEvent =
 	// A dropped socket that the library resumes loses no audio, and is neither.
 	| { type: "reconnecting" | "reconnected" }
@@ -98,8 +106,13 @@ export async function startRecording(
 
 	function tell(event: RecordingEvent) {
 		const { type, ...fields } = event;
-		const level = type === "ended" ? "warn" : "info";
-		log[level](`recording_${type}`, { ...line, ...fields });
+		if (type === "ended" && faults.has(event.reason))
+			log.error(`recording_${event.reason}`, line);
+		else
+			log[type === "ended" ? "warn" : "info"](`recording_${type}`, {
+				...line,
+				...fields,
+			});
 		hear(event);
 	}
 
