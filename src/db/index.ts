@@ -12,10 +12,10 @@ export const migrationsFolder = join(import.meta.dirname, "migrations");
 // Postgres notices (such as "schema already exists") go to console by default.
 const onnotice = () => {};
 
-// Lazy: it connects on the first query. A query not done 5 s after it was sent
-// is canceled (QUERY_TIMEOUT), and a transaction that waits 5 s for a
-// connection fails (QUEUE_TIMEOUT). A server that does not answer the cancel
-// within cancel_timeout (default 5 s) loses its connection, so a dead one ends.
+// Lazy: it connects on the first query. A query not done in 5 s, its wait for a
+// connection included, is canceled (QUERY_TIMEOUT), and a transaction that
+// waits 5 s for a connection fails (QUEUE_TIMEOUT). A server that does not
+// answer the cancel within cancel_timeout (default 5 s) loses its connection.
 export const db = drizzle({
 	client: postgres(env.botDbDsn, {
 		onnotice,
