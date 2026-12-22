@@ -82,9 +82,9 @@ export async function writeTarget(
 	const bare = path.split("?")[0] ?? "";
 	if (new URL(bare, "https://discord.invalid").pathname !== bare)
 		return undefined;
-	const guild = /\/guilds\/(\d+)/.exec(bare)?.[1];
+	const guild = /\/guilds\/(\d+)(?=\/|$)/.exec(bare)?.[1];
 	if (guild) return guild;
-	const channel = /^\/channels\/(\d+)/.exec(bare)?.[1];
+	const channel = /^\/channels\/(\d+)(?=\/|$)/.exec(bare)?.[1];
 	if (!channel) return undefined;
 	const { guild_id } = await getJson(
 		token,

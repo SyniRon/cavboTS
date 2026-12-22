@@ -296,7 +296,10 @@ async function readStatus() {
 		if (res.ok) return await res.json();
 	} catch (err) {
 		if (refused(err)) return undefined;
-		throw new Error(`the smoke run on ${controlUrl} does not answer`);
+		const holder = await portHolder(controlPort);
+		throw new Error(
+			`the smoke run on ${controlUrl}${holder ? `, ${holder},` : ""} does not answer`,
+		);
 	}
 	throw new Error(`port ${controlPort} answers, but not as a smoke run`);
 }
@@ -317,7 +320,7 @@ async function teardown(run: Run, botDone: Promise<unknown> | undefined) {
 			await botDone;
 		}
 	}
-	rmSync(run.git.botPid, { force: true });
+	if (bot) rmSync(run.git.botPid, { force: true });
 	for (const server of run.servers) server.close();
 	if (run.managedDb)
 		await docker("stop", pg.container).catch((err: unknown) =>
@@ -541,6 +544,11 @@ export async function up(args: string[]) {
 			throw new Error(
 				`a smoke run is already up from ${held.worktree} (${held.version}); stop it with pnpm smoke down`,
 			);
+		const pid = await leftoverBot(git);
+		if (pid)
+			throw new Error(
+				`a killed supervisor left its bot (pid ${pid}) running; stop it with pnpm smoke down`,
+			);
 	};
 	await refuseIfHeld();
 
@@ -558,7 +566,10 @@ export async function up(args: string[]) {
 
 	// It holds recordings and Discord IDs.
 	mkdirSync(git.state, { recursive: true, mode: 0o700 });
-	const log = openSync(git.supervisorLog, "w");
+	// Appended to, so an up that loses the lock race can't overwrite the
+	// winner's lines.
+	const from = statSync(git.supervisorLog, { throwIfNoEntry: false })?.size;
+	const log = openSync(git.supervisorLog, "a");
 	const supervisor = spawn(
 		process.execPath,
 		[join(import.meta.dirname, "main.ts"), "supervise", ...args],
@@ -571,7 +582,7 @@ export async function up(args: string[]) {
 		exited = true;
 	});
 
-	const relay = follow(git.supervisorLog);
+	const relay = follow(git.supervisorLog, from);
 	for (;;) {
 		relay();
 		// A busy supervisor that misses a poll gets the next one.
@@ -586,7 +597,7 @@ export async function up(args: string[]) {
 	}
 }
 
-// A bot whose supervisor was killed keeps running. Its pid file names it, and
+// A bot whose supervisor was killed can keep running. Its pid file names it, and
 // ps confirms the pid is still a bot, not a process that reused it.
 async function leftoverBot(git: GitPaths) {
 	if (!existsSync(git.botPid)) return undefined;
@@ -607,8 +618,9 @@ async function stopLeftover() {
 		process.kill(pid, "SIGTERM");
 		for (let i = 0; i < 40 && (await leftoverBot(git)); i++) await sleep(500);
 		if (await leftoverBot(git)) process.kill(pid, "SIGKILL");
-		await docker("stop", pg.container).catch(() => {});
 	}
+	// A killed supervisor leaves its Postgres running, with or without a bot.
+	await docker("stop", pg.container).catch(() => {});
 	rmSync(git.botPid, { force: true });
 	console.log(noRun);
 }
