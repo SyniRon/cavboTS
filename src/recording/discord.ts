@@ -17,9 +17,11 @@ import {
 	GatewayIntentBits,
 	GatewayOpcodes,
 	type Guild,
+	Routes,
 	Status,
 	type VoiceState,
 } from "discord.js";
+import { client as bot } from "../client.ts";
 import { env } from "../env.ts";
 import { watchGateway } from "../gatewayWatch.ts";
 import { log } from "../log.ts";
@@ -205,6 +207,13 @@ async function joinVoice(
 			if (state) tellSelf(state);
 			changed(joined, connection.state);
 		},
+		// A recorder can't undeafen itself, so the bot does.
+		undeafen: (signal) =>
+			bot.rest.patch(Routes.guildMember(guild.id, me), {
+				body: { deaf: false },
+				reason: "A server deafen left from an earlier recording",
+				signal,
+			}),
 		chime() {
 			connection.subscribe(player);
 			player.play(

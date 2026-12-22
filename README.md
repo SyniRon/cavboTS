@@ -104,9 +104,11 @@ The notice in the channel's chat says why. The bot keeps what it recorded
 until then, so run `/record start` again to go on. If it keeps happening:
 
 - **Nothing was heard in the first minute.** Nobody talked, or everyone was
-  muted, or someone server-deafened the recorder. A server deafen lasts after
-  the recorder leaves, so undeafen it. If it was none of these, look for
-  `voice_dropped` and `voice_encryption_restarted` in the log.
+  muted, or the recorder was server-deafened. A server deafen lasts after the
+  recorder leaves, so the bot lifts one that the recorder joins with. If the
+  log has `recorder_deafen_lift_refused` or `recorder_deafen_lift_timed_out`,
+  the bot could not, so undeafen the recorder by hand. If it was none of
+  these, look for `voice_dropped` and `voice_encryption_restarted` in the log.
 - **The connection was lost, or the voice server could not be found.** The
   fault is between the host and Discord. Set another region on the voice
   channel and try again. Each `voice_dropped` line in the log has a cause.
