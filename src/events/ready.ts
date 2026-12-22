@@ -1,6 +1,7 @@
 import { Events } from "discord.js";
 import { getRanks } from "../cavApi.ts";
 import { commands } from "../commands/index.ts";
+import { retrySync } from "../commands/sync.ts";
 import { env } from "../env.ts";
 import { log } from "../log.ts";
 import { ladderDrift } from "../rankLadder.ts";
@@ -31,13 +32,15 @@ export default {
 	// so permission overrides set in Server Settings survive a restart.
 	async execute(client) {
 		wingedAviators.start();
-		await client.application.commands.set(
-			commands.map((command) => command.data.toJSON()),
-			env.guildId,
-		);
-		log.info("commands_synced", {
-			user: client.user.tag,
-			count: commands.length,
+		void retrySync(async () => {
+			await client.application.commands.set(
+				commands.map((command) => command.data.toJSON()),
+				env.guildId,
+			);
+			log.info("commands_synced", {
+				user: client.user.tag,
+				count: commands.length,
+			});
 		});
 		await checkRankLadder();
 	},
