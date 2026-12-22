@@ -37,7 +37,13 @@ const here = { channelId: "vc", deaf: false };
 const speech = Buffer.from([0xfc, ...Array<number>(60).fill(7)]);
 
 // A recording of the channel "vc" on a connection that does as it is told.
-async function scene() {
+async function scene({
+	deaf = false,
+	undeafen = async () => {},
+}: {
+	deaf?: boolean;
+	undeafen?: () => Promise<unknown>;
+} = {}) {
 	const heard: string[] = [];
 	const did: string[] = [];
 	let voice: VoiceEvents | undefined;
@@ -46,7 +52,11 @@ async function scene() {
 		async () => ({
 			listen(events) {
 				voice = events;
-				events.self(here);
+				events.self({ ...here, deaf });
+			},
+			undeafen() {
+				did.push("undeafen");
+				return undeafen();
 			},
 			chime: () => did.push("chime"),
 			rejoin: () => did.push("rejoin"),
@@ -154,6 +164,43 @@ describe("the recorder's own voice state", () => {
 		});
 });
 
+describe("a server deafen the recorder joins with", () => {
+	it("is lifted and not told, but one after it is told and kept", async () => {
+		const { voice, heard, did, stop } = await scene({ deaf: true });
+		voice.self(here);
+		voice.self({ ...here, deaf: true });
+		assert.deepEqual(heard, ["deafened"]);
+		assert.equal(did.filter((call) => call === "undeafen").length, 1);
+		await stop();
+	});
+
+	for (const [failure, undeafen, msg] of [
+		[
+			"Discord refuses the lift",
+			() => Promise.reject(new Error("Missing Permissions")),
+			"recorder_deafen_lift_refused",
+		],
+		[
+			"the lift does not come through",
+			() => new Promise(() => {}),
+			"recorder_deafen_lift_timed_out",
+		],
+	] as const)
+		it(`is told and goes to Sentry when ${failure}`, async () => {
+			const error = mock.method(log, "error", () => {});
+			const { heard, tick, all } = await scene({ deaf: true, undeafen });
+			tick(30 * second);
+			await new Promise(setImmediate);
+			assert.deepEqual(heard, ["deafened"]);
+			tick(30 * second);
+			assert.deepEqual(await all(), ["deafened", "no_audio"]);
+			assert.deepEqual(
+				error.mock.calls.map(({ arguments: [logged] }) => logged),
+				[msg],
+			);
+		});
+});
+
 describe("silence", () => {
 	it("in the whole first minute ends the recording", async () => {
 		const { all, tick } = await scene();
@@ -225,7 +272,13 @@ it("ends a recording it cannot write", async () => {
 	const heard = Promise.withResolvers<RecordingEvent>();
 	await startRecording(
 		{ channelId: "vc", dir, recorder: 1 },
-		async () => ({ listen() {}, chime() {}, rejoin() {}, leave() {} }),
+		async () => ({
+			listen() {},
+			undeafen: async () => {},
+			chime() {},
+			rejoin() {},
+			leave() {},
+		}),
 		heard.resolve,
 	);
 	assert.deepEqual(await heard.promise, {
@@ -244,6 +297,7 @@ it("leaves the channel when its directory can't be made", async () => {
 			{ channelId: "vc", dir: join(file, "recording"), recorder: 1 },
 			async () => ({
 				listen() {},
+				undeafen: async () => {},
 				chime() {},
 				rejoin() {},
 				leave() {

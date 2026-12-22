@@ -26,7 +26,8 @@ const faults = new Set<EndReason>([
 export type RecordingEvent =
 	// A dropped socket that the library resumes loses no audio, and is neither.
 	| { type: "reconnecting" | "reconnected" }
-	// By a moderator. The recorder can already be deafened as it joins.
+	// By a moderator. A deafen the recorder joins with is lifted, and told
+	// only if it stays.
 	| { type: "deafened" | "undeafened" }
 	// Nobody for five minutes. Comes once.
 	| { type: "nothing_heard" }
@@ -52,6 +53,8 @@ export type VoiceEvents = {
 export type Voice = {
 	// Reports what is already so, then what changes.
 	listen(events: VoiceEvents): void;
+	// Lifts the recorder's server deafen.
+	undeafen(): Promise<unknown>;
 	chime(): void;
 	rejoin(): void;
 	leave(): void;
@@ -64,6 +67,9 @@ const retries = 3;
 const retryPause = 500;
 const quietLimit = 5;
 const repairLimit = 5;
+// Under a minute, so the first minute's silence can't end a recording while
+// its lift is under way.
+const liftLimit = 30_000;
 
 // Not audio. While a dropped socket resumes, the library hands over a packet
 // or two still encrypted, marked by their last two bytes. Some voice servers
@@ -98,6 +104,9 @@ export async function startRecording(
 	let drop: { at: number; causes: Set<string>; told: boolean } | undefined;
 	let retry: NodeJS.Timeout | undefined;
 	let deaf = false;
+	// Until listen() has reported the recorder's voice state at the join.
+	let joining = true;
+	let lifting: NodeJS.Timeout | undefined;
 	let repairs = 0;
 	let heard = false;
 	// Undefined until a minute with audio in it.
@@ -130,8 +139,25 @@ export async function startRecording(
 		if (recovered && told) tell({ type: "reconnected" });
 	}
 
+	// Discord keeps a server deafen after the recorder leaves, so one from an
+	// earlier recording would have this one record silence. A deafen put on
+	// later is a person's choice, and stays.
+	function lift() {
+		log.info("recorder_joined_deafened", line);
+		lifting = setTimeout(() => notLifted("timed_out"), liftLimit);
+		voice.undeafen().catch((err) => notLifted("refused", err));
+	}
+	function notLifted(step: "refused" | "timed_out", err?: unknown) {
+		if (!live || !lifting) return;
+		clearTimeout(lifting);
+		lifting = undefined;
+		log.error(`recorder_deafen_lift_${step}`, { ...line, err });
+		tell({ type: "deafened" });
+	}
+
 	async function finish(reason?: EndReason) {
 		clearInterval(minutes);
+		clearTimeout(lifting);
 		voice.leave();
 		endDrop(false);
 		// A write that failed is already logged.
@@ -195,6 +221,12 @@ export async function startRecording(
 				return end(state.channelId ? "moved" : "disconnected");
 			if (state.deaf === deaf) return;
 			deaf = state.deaf;
+			if (joining) return lift();
+			if (lifting) {
+				clearTimeout(lifting);
+				lifting = undefined;
+				return;
+			}
 			tell({ type: deaf ? "deafened" : "undeafened" });
 		},
 		packet(speaker, packet) {
@@ -204,6 +236,7 @@ export async function startRecording(
 			capture.packet(speaker, packet);
 		},
 	});
+	joining = false;
 	if (live) voice.chime();
 
 	return {
