@@ -35,6 +35,16 @@ async function scene(t: TestContext, members: Member[]) {
 	const db = await testDatabase();
 	const calls: string[] = [];
 	const errors = new Map<string, unknown>();
+	// Store writes the fault still refuses.
+	let refused = 0;
+	const update = db.update.bind(db);
+	t.mock.method(db, "update", (...args: Parameters<typeof update>) => {
+		if (refused > 0) {
+			refused--;
+			throw new Error("connection lost");
+		}
+		return update(...args);
+	});
 	let held: Promise<void> | undefined;
 	let release = () => {};
 	const call = (op: string) => async (memberId: string, roleId: string) => {
@@ -54,6 +64,10 @@ async function scene(t: TestContext, members: Member[]) {
 		errors,
 		discord,
 		runtime: createFoxholeRuntime(db, discord),
+		// A short store fault: the next n writes fail.
+		refuseWrites(n: number) {
+			refused = n;
+		},
 		// Role calls wait from now until release.
 		hold() {
 			held = new Promise((resolve) => {
@@ -241,6 +255,40 @@ describe("the Foxhole runtime", () => {
 				{ id: "2", result: "failed", why: failures.missingPermissions },
 				{ id: "3", result: "failed", why: failures.roleDeleted },
 				{ id: "4", result: "failed", why: failures.rejected },
+			],
+		);
+	});
+
+	it("goes on through a short store fault, and the report is whole once the store is back", async (t) => {
+		const sc = await scene(t, [member("1"), member("2"), member("3")]);
+		const { add } = sc.discord.roles;
+		// The store drops out after member 1's write, for the writes of 2 and 3.
+		let beforeFault: string[] = [];
+		sc.discord.roles.add = async (memberId, roleId, reason) => {
+			if (memberId === "2") {
+				beforeFault = (await report(sc.db)).members.map((m) => m.result);
+				sc.refuseWrites(2);
+			}
+			return add(memberId, roleId, reason);
+		};
+		const run = started(
+			await sc.runtime.start(
+				{ kind: "add", role: "internal", memberIds: ["1", "2", "3"] },
+				by,
+			),
+		);
+		await run.ended;
+
+		assert.deepEqual(beforeFault, ["changed", "pending", "pending"]);
+		assert.deepEqual(sc.calls, ["add 1 ri", "add 2 ri", "add 3 ri"]);
+		const r = await report(sc.db);
+		assert.equal(r.outcome, "done");
+		assert.deepEqual(
+			r.members.map((m) => [m.id, m.result]),
+			[
+				["1", "changed"],
+				["2", "changed"],
+				["3", "changed"],
 			],
 		);
 	});

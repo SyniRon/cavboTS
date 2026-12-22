@@ -16,12 +16,12 @@ import {
 	type FoxholeRole,
 	heldRoles,
 	type Member,
-	type MemberResult,
 	type Members,
 	type Names,
 	namesOf,
 	type ReportMember,
 	type RoleIds,
+	reportMember,
 	type Unit,
 	type Unmatched,
 } from "./core.ts";
@@ -276,16 +276,7 @@ export async function startReport(
 			roles: start.roles,
 			unit: start.unit,
 			retryOf: start.retryOf,
-			members: start.members.map(
-				({ id, displayName, username, role, trooper }): ReportMember => ({
-					id,
-					displayName,
-					username,
-					role,
-					...(trooper !== undefined && { trooper }),
-					result: "pending",
-				}),
-			),
+			members: start.members.map((m) => reportMember(m, { result: "pending" })),
 			unmatched: start.unmatched,
 		})
 		.returning({ id: foxholeReports.id });
@@ -293,34 +284,24 @@ export async function startReport(
 	return row.id;
 }
 
-// Records how the action ended for the member at `index` in its report.
-export async function settleMember(
+// Writes a report's members as they stand, and with `end` ends it. Each
+// write carries every member, so a later one repairs one that failed. An
+// ended report changes no more.
+export async function writeReport(
 	db: Database,
 	reportId: number,
-	index: number,
-	result: Exclude<MemberResult, { result: "pending" }>,
-) {
-	const { members } = foxholeReports;
-	await db
-		.update(foxholeReports)
-		.set({
-			members: sql`jsonb_set(${members}, ${`{${index}}`}::text[], (${members} -> ${index}::int) || ${JSON.stringify(result)}::jsonb)`,
-		})
-		.where(eq(foxholeReports.id, reportId));
-}
-
-// Ends a report once; a later end changes nothing.
-export async function endReport(
-	db: Database,
-	reportId: number,
-	end: { outcome: "done" } | { outcome: "stopped"; stoppedBy: string },
+	members: ReportMember[],
+	end?: { outcome: "done" } | { outcome: "stopped"; stoppedBy: string },
 ) {
 	await db
 		.update(foxholeReports)
 		.set({
-			endedAt: sql`now()`,
-			outcome: end.outcome,
-			stoppedBy: end.outcome === "stopped" ? end.stoppedBy : null,
+			members,
+			...(end && {
+				endedAt: sql`now()`,
+				outcome: end.outcome,
+				stoppedBy: end.outcome === "stopped" ? end.stoppedBy : null,
+			}),
 		})
 		.where(
 			and(eq(foxholeReports.id, reportId), isNull(foxholeReports.endedAt)),

@@ -22,16 +22,16 @@ import type { Database } from "../db/index.ts";
 import { aoRoles, changeLog, recordings } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
 import type { PanelConfig } from "../env.ts";
-import type { Member } from "../foxhole/core.ts";
+import { type Member, reportMember } from "../foxhole/core.ts";
 import {
 	createFoxholeRuntime,
 	type FoxholeRuntime,
 } from "../foxhole/runtime.ts";
 import {
-	endReport,
 	readFoxholeGroup,
 	readRecords,
 	startReport,
+	writeReport,
 } from "../foxhole/store.ts";
 import { log } from "../log.ts";
 import { type LadderRoles, readRankLadder } from "../rankLadder.ts";
@@ -981,13 +981,26 @@ describe("the Foxhole API", () => {
 
 	it("shows an action that ends while the page loads as ended, not cut off", async (t) => {
 		let reportId = 0;
+		const member = {
+			id: "1",
+			displayName: "a",
+			username: "a",
+			role: "internal" as const,
+		};
 		// The action ends after the page has read the reports: its end write
 		// is under way once the slot reads empty.
 		// This relies on PGlite running queries in the order they are issued.
 		const { browser, db } = await scene(t, (db) => ({
 			liveReportId: () => undefined,
 			status: () => {
-				void endReport(db, reportId, { outcome: "done" });
+				void writeReport(
+					db,
+					reportId,
+					[reportMember(member, { result: "changed" })],
+					{
+						outcome: "done",
+					},
+				);
 				return undefined;
 			},
 		}));
@@ -998,9 +1011,7 @@ describe("the Foxhole API", () => {
 			{
 				kind: "purge",
 				roles: ["internal"],
-				members: [
-					{ id: "1", displayName: "a", username: "a", role: "internal" },
-				],
+				members: [member],
 			},
 			{ forumUserId: 1, forumUsername: admin.username },
 		);

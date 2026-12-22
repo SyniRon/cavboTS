@@ -532,6 +532,25 @@ export type ReportMember = Names & {
 	trooper?: string;
 } & MemberResult;
 
+// A planned member's line in its report.
+export const reportMember = (
+	{
+		id,
+		displayName,
+		username,
+		role,
+		trooper,
+	}: Names & { id: string; role: FoxholeRole; trooper?: string },
+	result: MemberResult,
+): ReportMember => ({
+	id,
+	displayName,
+	username,
+	role,
+	...(trooper !== undefined && { trooper }),
+	...result,
+});
+
 // The members a Retry acts on: those the action failed on, then those it
 // never reached, each in the order it set out to change them.
 export const misses = (members: readonly ReportMember[]) => [
