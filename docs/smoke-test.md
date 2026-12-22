@@ -178,9 +178,8 @@ On an open PR's branch, fix the code, commit, then `down` and `up`. A restart
 ends every panel session, as in production, so sign in again. Run the failed
 checks and every check the fix could affect.
 
-On `develop` the change has already merged. This repository has no issues, so
-the report in step 6 carries each failed check: the check, what you saw, and
-the build. The person decides whether the next release waits for a
+On `develop` the change has already merged. Put each failed check in the
+report of step 6: the check, what you saw, and the build. The person decides whether the next release waits for a
 fix or they revert the PR. Either way the PR keeps `needs-smoke`, so the
 release waits too, until a later pass shows the fix working or the revert
 merges.
@@ -221,7 +220,7 @@ removes the label too.
 |-----------|-----|
 | Port 8080 or 8091 is in use | Stop the process it names, usually a bot started outside the tool |
 | The bot exited during startup with a migration error, or `up` could not seed the personas' forum groups | Another branch migrated the smoke database. Run `up --fresh-db` |
-| `docker is not on PATH` | Start Docker, or pass `--env BOT_DB_DSN=<a Postgres of your own>` |
+| `docker is not on PATH`, or `docker run failed` | Install Docker, or start its daemon. Or pass `--env BOT_DB_DSN=<a Postgres of your own>` |
 | The forum says the redirect URI is not valid, with `--forum real` | Ask the person to register `http://localhost:8080/auth/callback` on the forum client |
 | Any other exit during startup | Read the end of the bot's log that `up` prints, or `pnpm smoke logs` |
 

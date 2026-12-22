@@ -11,7 +11,9 @@ import {
 	mkdirSync,
 	openSync,
 	readFileSync,
+	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer } from "node:net";
@@ -92,7 +94,10 @@ const execFileText = promisify(execFile);
 
 async function docker(...args: string[]) {
 	try {
-		const { stdout } = await execFileText("docker", args, { timeout: 60_000 });
+		// docker run may pull the image first, which takes as long as it takes.
+		const { stdout } = await execFileText("docker", args, {
+			timeout: args[0] === "run" ? 0 : 60_000,
+		});
 		return stdout.trim();
 	} catch (err) {
 		if (err instanceof Error && "code" in err && err.code === "ENOENT")
@@ -201,14 +206,6 @@ function listen(fetch: Parameters<typeof getRequestListener>[0], port: number) {
 	});
 }
 
-// The origin the bot would reach with CAV_API_BASE_URL set to raw, as
-// src/env.ts reads it.
-function cavApiOrigin(raw: string | undefined) {
-	if (!raw) return publicCavApi;
-	const origin = URL.canParse(raw) ? new URL(raw).origin : "null";
-	return origin.startsWith("http") ? origin : publicCavApi;
-}
-
 function tail(path: string, lines: number) {
 	if (!existsSync(path)) return "";
 	return readFileSync(path, "utf8")
@@ -285,12 +282,23 @@ export type Control = ReturnType<typeof controlApp>;
 const control = () => hc<Control>(controlUrl);
 const timeout = (ms: number) => ({ init: { signal: AbortSignal.timeout(ms) } });
 
-// The run's status, or undefined when no run holds the control port.
+const refused = (err: unknown) =>
+	err instanceof Error &&
+	err.cause instanceof Error &&
+	"code" in err.cause &&
+	err.cause.code === "ECONNREFUSED";
+
+// The run's status, or undefined when nothing listens on the control port. A
+// run that does not answer throws, so it is never taken for no run.
 async function readStatus() {
-	const res = await control()
-		.status.$get(undefined, timeout(3000))
-		.catch(() => undefined);
-	return res?.ok ? res.json() : undefined;
+	try {
+		const res = await control().status.$get(undefined, timeout(3000));
+		if (res.ok) return await res.json();
+	} catch (err) {
+		if (refused(err)) return undefined;
+		throw new Error(`the smoke run on ${controlUrl} does not answer`);
+	}
+	throw new Error(`port ${controlPort} answers, but not as a smoke run`);
 }
 
 // Stops whatever the run got going: the bot with SIGTERM and a grace period,
@@ -309,6 +317,7 @@ async function teardown(run: Run, botDone: Promise<unknown> | undefined) {
 			await botDone;
 		}
 	}
+	rmSync(run.git.botPid, { force: true });
 	for (const server of run.servers) server.close();
 	if (run.managedDb)
 		await docker("stop", pg.container).catch((err: unknown) =>
@@ -340,29 +349,6 @@ function startBot(git: GitPaths, env: Env) {
 		}),
 	);
 	return { bot, synced: synced.promise, done };
-}
-
-// Waits for the bot's commands_synced line and the panel serving this run's
-// version, giving up once the bot exits or the run stops.
-async function becameReady(run: Run, bot: ChildProcess, synced: Promise<void>) {
-	await synced;
-	const alive = () => bot.exitCode === null && bot.signalCode === null;
-	while (alive() && !run.stopping) {
-		const res = await fetch(`${panelBaseUrl}/api/frame`, {
-			signal: AbortSignal.timeout(3000),
-		}).catch(() => undefined);
-		const frame: unknown = res?.ok
-			? await res.json().catch(() => undefined)
-			: undefined;
-		if (
-			typeof frame === "object" &&
-			frame !== null &&
-			"version" in frame &&
-			frame.version === run.version
-		)
-			return;
-		await sleep(500);
-	}
 }
 
 function announce(run: Run) {
@@ -459,7 +445,7 @@ export async function supervise(args: string[]) {
 				`7Cav API at ${opts.flags.CAV_API_BASE_URL} from --env, with no stand-in`,
 			);
 		else {
-			const upstream = cavApiOrigin(file.CAV_API_BASE_URL);
+			const upstream = file.CAV_API_BASE_URL || publicCavApi;
 			const standIn = cavApiStandIn({ upstream, log: say });
 			const { server, port } = await listen(standIn.app.fetch, 0);
 			run.servers.push(server);
@@ -467,7 +453,7 @@ export async function supervise(args: string[]) {
 			say(`7Cav API stand-in on ${run.cavApi.url}, forwarding to ${upstream}`);
 		}
 
-		mkdirSync(git.recordings, { recursive: true });
+		mkdirSync(git.recordings, { recursive: true, mode: 0o700 });
 		const env = botEnv(
 			process.env,
 			file,
@@ -483,14 +469,14 @@ export async function supervise(args: string[]) {
 		const started = startBot(git, env);
 		run.bot = started.bot;
 		botDone = started.done;
+		writeFileSync(git.botPid, String(started.bot.pid));
 		say(
 			`started ${run.version} from ${git.worktree} (pid ${started.bot.pid}); after restarts seconds apart, registering commands can take up to about a minute`,
 		);
 
+		// The panel listens before the bot logs in, so it serves by now.
 		const outcome = await Promise.race([
-			becameReady(run, started.bot, started.synced).then(
-				() => "ready" as const,
-			),
+			started.synced.then(() => "ready" as const),
 			started.done.then((exit) => ({ exit })),
 			run.stopped.then(() => "stopped" as const),
 			sleep(startupTimeout, "timeout" as const, { ref: false }),
@@ -549,11 +535,14 @@ export async function up(args: string[]) {
 	const git = gitPaths();
 	if (!existsSync(join(git.worktree, "node_modules")))
 		throw new Error(`${git.worktree} has no node_modules; run pnpm install`);
-	const held = await readStatus();
-	if (held)
-		throw new Error(
-			`a smoke run is already up from ${held.worktree} (${held.version}); stop it with pnpm smoke down`,
-		);
+	const refuseIfHeld = async () => {
+		const held = await readStatus();
+		if (held)
+			throw new Error(
+				`a smoke run is already up from ${held.worktree} (${held.version}); stop it with pnpm smoke down`,
+			);
+	};
+	await refuseIfHeld();
 
 	say("building the panel's client");
 	const build = spawnSync("pnpm", ["build"], {
@@ -564,8 +553,11 @@ export async function up(args: string[]) {
 		process.stdout.write(build.error?.message ?? build.stdout + build.stderr);
 		throw new Error("pnpm build failed");
 	}
+	// The build takes a while, and another worktree's up may have won since.
+	await refuseIfHeld();
 
-	mkdirSync(git.state, { recursive: true });
+	// It holds recordings and Discord IDs.
+	mkdirSync(git.state, { recursive: true, mode: 0o700 });
 	const log = openSync(git.supervisorLog, "w");
 	const supervisor = spawn(
 		process.execPath,
@@ -582,7 +574,8 @@ export async function up(args: string[]) {
 	const relay = follow(git.supervisorLog);
 	for (;;) {
 		relay();
-		const status = await readStatus();
+		// A busy supervisor that misses a poll gets the next one.
+		const status = await readStatus().catch(() => undefined);
 		if (status?.ready && status.pid === supervisor.pid) return relay();
 		if (exited) {
 			relay();
@@ -593,9 +586,36 @@ export async function up(args: string[]) {
 	}
 }
 
+// A bot whose supervisor was killed keeps running. Its pid file names it, and
+// ps confirms the pid is still a bot, not a process that reused it.
+async function leftoverBot(git: GitPaths) {
+	if (!existsSync(git.botPid)) return undefined;
+	const pid = Number(readFileSync(git.botPid, "utf8"));
+	const ps = await execFileText("ps", ["-o", "command=", "-p", String(pid)])
+		.then((out) => out.stdout)
+		.catch(() => "");
+	return pid && ps.includes("src/index.ts") ? pid : undefined;
+}
+
+const noRun = "no smoke run is up";
+
+async function stopLeftover() {
+	const git = gitPaths();
+	const pid = await leftoverBot(git);
+	if (pid) {
+		console.log(`stopping the bot (pid ${pid}) a killed supervisor left`);
+		process.kill(pid, "SIGTERM");
+		for (let i = 0; i < 40 && (await leftoverBot(git)); i++) await sleep(500);
+		if (await leftoverBot(git)) process.kill(pid, "SIGKILL");
+		await docker("stop", pg.container).catch(() => {});
+	}
+	rmSync(git.botPid, { force: true });
+	console.log(noRun);
+}
+
 export async function down() {
 	const status = await readStatus();
-	if (!status) return console.log("no smoke run is up");
+	if (!status) return stopLeftover();
 	console.log(`stopping the run from ${status.worktree} (${status.version})`);
 	const log = status.logs.supervisor;
 	const relay = follow(log, statSync(log, { throwIfNoEntry: false })?.size);
@@ -603,7 +623,8 @@ export async function down() {
 	for (let i = 0; i < 120; i++) {
 		await sleep(500);
 		relay();
-		if (!(await readStatus())) return relay();
+		const left = await readStatus().catch(() => status);
+		if (!left) return relay();
 	}
 	for (const pid of [status.pid, status.botPid]) {
 		try {
@@ -619,7 +640,14 @@ export async function down() {
 
 export async function status() {
 	const st = await readStatus();
-	if (!st) return console.log("no smoke run is up");
+	if (!st) {
+		const pid = await leftoverBot(gitPaths());
+		return console.log(
+			pid
+				? `${noRun}, but a killed supervisor left its bot (pid ${pid}) running; stop it with pnpm smoke down`
+				: noRun,
+		);
+	}
 	const forum =
 		st.forum === "fake" ? `fake forum (${st.forumMode})` : "the 7cav.us forum";
 	console.log(

@@ -52,6 +52,8 @@ export function gitPaths() {
 		worktree,
 		state,
 		botLog: join(state, "bot.log"),
+		// The running bot's pid, so down can stop a bot whose supervisor died.
+		botPid: join(state, "bot.pid"),
 		supervisorLog: join(state, "supervisor.log"),
 		recordings: join(state, "recordings"),
 		// Linked worktrees have no .env of their own, since it is gitignored.

@@ -581,11 +581,11 @@ describe("the panel", () => {
 		assert.equal(partial.json().memberList.partsReceived, 1);
 	});
 
-	it("still answers for Settings and Foxhole while the gateway connection is down, and says so", async (t) => {
+	it("still answers for Settings, Foxhole and the frame while the gateway connection is down, and says so", async (t) => {
 		const { browser, fx } = await scene(t);
 		const b = browser();
 		await b.signIn(admin);
-		for (const path of ["/api/settings", "/api/foxhole"])
+		for (const path of ["/api/settings", "/api/foxhole", "/api/frame"])
 			for (const connected of [true, false]) {
 				fx.connected = connected;
 				const page = await b.go(path);

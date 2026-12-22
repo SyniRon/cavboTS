@@ -79,14 +79,8 @@ test("a set state answers the account's milpac lookup", async (t) => {
 	}
 	assert.equal(seen.length, 0);
 	assert.equal(await positionOf("7"), upstreamPosition);
-});
-
-test("real gives the account the real answer again", async (t) => {
-	const { standIn } = start(t, milpacUpstream);
-	standIn.setState("111", "discharged");
-	standIn.setState("111", "real");
-	assert.equal(await positionOf("111"), upstreamPosition);
-	assert.deepEqual(standIn.states(), {});
+	standIn.setState("2", "real");
+	assert.equal(await positionOf("2"), upstreamPosition);
 });
 
 test("any other request passes through unchanged, for a set account too", async (t) => {

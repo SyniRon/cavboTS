@@ -362,8 +362,15 @@ function panelApi(deps: PanelDeps, sessions: Sessions, forum: Forum) {
 	return (
 		new Hono<PanelEnv>()
 			// What every page's rail shows, signed in or not. A deploy reads the
-			// version here to see that the new release serves.
-			.get("/frame", (c) => c.json({ version: deps.version, forumUrl }))
+			// version and connected here to see that the new release is on the
+			// gateway, since the panel listens before the bot logs in.
+			.get("/frame", (c) =>
+				c.json({
+					version: deps.version,
+					forumUrl,
+					connected: deps.connected(),
+				}),
+			)
 			.get("/session", withSession, (c) =>
 				c.json({
 					username: c.var.session.user.username,

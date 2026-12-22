@@ -68,6 +68,33 @@ export async function checkTestGuild(
 	return summary;
 }
 
+const Channel = type({ "guild_id?": "string" });
+
+// The guild a write acts on: the one its path names, or its channel's. The
+// token may be in more guilds than the test guild.
+export async function writeTarget(
+	token: string,
+	path: string,
+	fetcher?: Fetcher,
+) {
+	// fetch resolves dot segments, so /guilds/<test>/../<other> would name
+	// another guild than the one read here.
+	const bare = path.split("?")[0] ?? "";
+	if (new URL(bare, "https://discord.invalid").pathname !== bare)
+		return undefined;
+	const guild = /\/guilds\/(\d+)/.exec(bare)?.[1];
+	if (guild) return guild;
+	const channel = /^\/channels\/(\d+)/.exec(bare)?.[1];
+	if (!channel) return undefined;
+	const { guild_id } = await getJson(
+		token,
+		`/channels/${channel}`,
+		Channel,
+		fetcher,
+	);
+	return guild_id;
+}
+
 function pretty(text: string) {
 	try {
 		return JSON.stringify(JSON.parse(text), null, 2);
@@ -92,14 +119,17 @@ export async function api(args: string[]) {
 	if (!token || !guildId)
 		throw new Error(`${envFile} has no value for DISCORD_TOKEN or GUILD_ID`);
 	const method = rawMethod.toUpperCase();
-	if (method !== "GET") await checkTestGuild(token, guildId);
-	const path = rawPath.replaceAll("{guild}", guildId);
-	const res = await discord(
-		token,
-		method,
-		path.startsWith("/") ? path : `/${path}`,
-		body,
-	);
+	const named = rawPath.replaceAll("{guild}", guildId);
+	const path = named.startsWith("/") ? named : `/${named}`;
+	if (method !== "GET") {
+		await checkTestGuild(token, guildId);
+		const target = await writeTarget(token, path);
+		if (target !== guildId)
+			throw new Error(
+				`a write must name /guilds/{guild} or a channel in the test guild, and ${path} does not`,
+			);
+	}
+	const res = await discord(token, method, path, body);
 	console.error(`HTTP ${res.status}`);
 	const out = pretty(await res.text());
 	if (out) console.log(out);

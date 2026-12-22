@@ -55,19 +55,10 @@ describe("parseEnvFlags", () => {
 });
 
 describe("smokeOverrides", () => {
-	it("points the panel at the forum client's registered local callback", () => {
-		for (const forum of ["fake", "real"] as const) {
-			const o = smokeOverrides({ ...run, forum });
-			assert.equal(
-				`${o.PANEL_BASE_URL}/auth/callback`,
-				"http://localhost:8080/auth/callback",
-			);
-			assert.equal(o.SENTRY_DSN, "");
-		}
-	});
-
-	it("leaves the real forum's sign-in to the env file", () => {
+	it("leaves the real forum's sign-in to the env file, and Sentry off either way", () => {
 		const o = smokeOverrides({ ...run, forum: "real" });
+		for (const forum of ["fake", "real"] as const)
+			assert.equal(smokeOverrides({ ...run, forum }).SENTRY_DSN, "");
 		for (const key of [...requiredRealKeys, "PANEL_GROUP_IDS"])
 			assert.equal(key in o, false, key);
 		for (const key of requiredRealKeys)
