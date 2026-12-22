@@ -11,14 +11,14 @@ import {
 	type PlannedChange,
 	plan,
 	type RoleIds,
+	reportMember,
 	unmatchedOf,
 } from "./core.ts";
 import {
 	clearApprovalForRemoval,
-	endReport,
 	readRecords,
-	settleMember,
 	startReport,
+	writeReport,
 } from "./store.ts";
 
 // The one slot every Foxhole action takes (GLOSSARY.md "Foxhole action"),
@@ -159,7 +159,8 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 
 	// Changes each planned member in turn, writing the report after each,
 	// until all are through or someone presses Stop. The change in flight
-	// always finishes.
+	// always finishes. A progress write that fails doesn't stop the role
+	// changes: the next write carries every member.
 	async function run(
 		grant: boolean,
 		changes: PlannedChange[],
@@ -169,6 +170,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 	) {
 		const { reportId } = slot;
 		const counts = { changed: 0, skipped: 0, failed: 0, faults: 0 };
+		const members = changes.map((c) => reportMember(c, { result: "pending" }));
 		let firstFault: unknown;
 		const settle = async (planned: PlannedChange): Promise<Settled> => {
 			if (planned.skip) return { result: "skipped", skip: planned.skip };
@@ -197,14 +199,21 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 				if (slot.stopPressedBy !== undefined) break;
 				const outcome = await settle(planned);
 				counts[outcome.result]++;
-				await settleMember(db, reportId, index, outcome);
+				members[index] = reportMember(planned, outcome);
+				await writeReport(db, reportId, members).catch((err: unknown) =>
+					log.error("foxhole_report_write_failed", {
+						report_id: reportId,
+						err,
+					}),
+				);
 				slot.done++;
 				if (!planned.skip) slot.toChange--;
 			}
 			const stoppedBy = slot.stopPressedBy;
-			await endReport(
+			await writeReport(
 				db,
 				reportId,
+				members,
 				stoppedBy === undefined
 					? { outcome: "done" }
 					: { outcome: "stopped", stoppedBy },

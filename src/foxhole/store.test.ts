@@ -3,12 +3,11 @@ import { describe, it } from "node:test";
 import type { Database } from "../db/index.ts";
 import { changeLog, foxholeLog, foxholeReports } from "../db/schema.ts";
 import { testDatabase } from "../db/testing.ts";
-import type { Member } from "./core.ts";
+import { type Member, reportMember } from "./core.ts";
 import {
 	approve,
 	clearApprovalForRemoval,
 	clearApprovals,
-	endReport,
 	latestReport,
 	outcomeOf,
 	readFoxholeGroup,
@@ -16,8 +15,8 @@ import {
 	recentLog,
 	saveFoxholeGroup,
 	saveNote,
-	settleMember,
 	startReport,
+	writeReport,
 } from "./store.ts";
 
 const by = { forumUserId: 42, forumUsername: "Example.R" };
@@ -203,9 +202,16 @@ describe("reports", () => {
 			{ kind: "removal", roles: ["internal"], members: planned },
 			by,
 		);
-		await settleMember(db, id, 1, { result: "failed", failure: "no access" });
-		await endReport(db, id, { outcome: "stopped", stoppedBy: "Other.R" });
-		await endReport(db, id, { outcome: "done" });
+		const [a, b] = planned.map((m) => reportMember(m, { result: "pending" }));
+		assert.ok(a && b);
+		const failed = reportMember(b, { result: "failed", failure: "no access" });
+		await writeReport(db, id, [a, failed], {
+			outcome: "stopped",
+			stoppedBy: "Other.R",
+		});
+		await writeReport(db, id, [a, { ...b, result: "changed" }], {
+			outcome: "done",
+		});
 
 		const report = await latestReport(db);
 		assert.ok(report);
