@@ -10,6 +10,7 @@ import {
 	VoiceConnectionDisconnectReason,
 	type VoiceConnectionState,
 	VoiceConnectionStatus,
+	type VoiceUDPSocket,
 } from "@discordjs/voice";
 import {
 	Client,
@@ -44,6 +45,24 @@ const accountId = (token: string) =>
 
 const networkingOf = (state: VoiceConnectionState) =>
 	"networking" in state ? state.networking : undefined;
+
+const rtcpReceiverReport = 201;
+const opus = 120;
+
+// Reads the RTP or RTCP header, which is not encrypted. The library drops a
+// frame while the call's encryption setup is not ready, and waits for it.
+function kindOf(datagram: Buffer, state: VoiceConnectionState) {
+	const type = datagram[1] ?? 0;
+	if (type === rtcpReceiverReport) return "report";
+	if ((type & 0x7f) !== opus) return "other";
+	const networking = networkingOf(state)?.state;
+	const dave = networking && "dave" in networking ? networking.dave : undefined;
+	const held =
+		dave?.session &&
+		dave.protocolVersion !== 0 &&
+		(dave.reinitializing || !dave.session.ready);
+	return held ? "held" : "audio";
+}
 
 async function joinVoice(
 	guild: Guild,
@@ -95,12 +114,27 @@ async function joinVoice(
 					closeCode = code;
 				});
 
+			let udp: VoiceUDPSocket | undefined;
+			const heard = (datagram: Buffer) =>
+				events.datagram(kindOf(datagram, connection.state));
+			// A new socket comes only with a status change, at the latest Ready.
+			function watchUdp(state: VoiceConnectionState) {
+				const networking = networkingOf(state)?.state;
+				const next =
+					networking && "udp" in networking ? networking.udp : undefined;
+				if (next === udp) return;
+				udp?.off("message", heard);
+				udp = next;
+				udp?.on("message", heard);
+			}
+
 			function changed(
 				before: VoiceConnectionState,
 				after: VoiceConnectionState,
 			) {
 				const sameServer = networkingOf(before) === networkingOf(after);
 				if (!sameServer) readCloseCode(after);
+				watchUdp(after);
 				if (before.status === after.status) return;
 				switch (after.status) {
 					case VoiceConnectionStatus.Ready:
@@ -186,6 +220,7 @@ async function joinVoice(
 			};
 
 			stopListening = () => {
+				udp?.off("message", heard);
 				client.off(Events.ShardReady, sessionReplaced);
 				client.off(Events.VoiceStateUpdate, stateChanged);
 				connection.off("stateChange", changed);
@@ -223,6 +258,7 @@ async function joinVoice(
 			);
 		},
 		rejoin: () => void connection.rejoin(self),
+		renew: () => connection.configureNetworking(),
 		leave() {
 			stopListening();
 			// Left to itself, a chime cut off here never ends.
