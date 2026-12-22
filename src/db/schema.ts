@@ -19,6 +19,7 @@ import type {
 	FoxholeRole,
 	Names,
 	ReportMember,
+	Unmatched,
 } from "../foxhole/core.ts";
 import type { RankRoles } from "../rankLadder.ts";
 import type { Speaker } from "../recording/capture.ts";
@@ -201,6 +202,7 @@ export const foxholeReports = bot.table("foxhole_reports", {
 	// The forum username of who pressed Stop.
 	stoppedBy: text("stopped_by"),
 	members: jsonb().$type<ReportMember[]>().notNull(),
+	unmatched: jsonb().$type<Unmatched[]>().notNull().default([]),
 });
 
 // The winged aviators (GLOSSARY.md), one row per member and Winged Aviator

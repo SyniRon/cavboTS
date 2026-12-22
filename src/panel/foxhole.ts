@@ -17,6 +17,7 @@ import {
 	holderList,
 	holderRow,
 	matchLines,
+	maxPasteLines,
 	misses,
 	type PastedLine,
 	plan,
@@ -24,6 +25,7 @@ import {
 	type RoleIds,
 	type RosterRow,
 	rosterRows,
+	type Unmatched,
 	units,
 } from "../foxhole/core.ts";
 import type { readMembers } from "../foxhole/discord.ts";
@@ -47,8 +49,8 @@ import type { PanelEnv } from "./server.ts";
 
 // The Foxhole page's API (GLOSSARY.md "Foxhole roles"), mounted at
 // /api/foxhole. A preview plans an action over the member list, and its
-// Confirm posts the member IDs, or a purge's and a re-add's role changes,
-// the preview showed.
+// Confirm posts what the preview showed: the member IDs, a roster add's
+// troopers, or a purge's and a re-add's role changes.
 
 export type FoxholeDeps = {
 	runtime: FoxholeRuntime;
@@ -62,17 +64,43 @@ const Scope = type("'internal' | 'external' | 'both'");
 const Unit = type.enumerated(...units.map((u) => u.name));
 const Ids = type("string[]");
 const Pairs = type({ id: "string", role: Role }).array();
+const Troopers = type({ trooper: "string", "memberId?": "string" }).array();
+const UnmatchedLines = type({
+	line: "number.integer",
+	text: "string",
+	reason: "'no-match' | 'no-such-id'",
+})
+	.or({
+		line: "number.integer",
+		text: "string",
+		reason: "'same-member'",
+		sameAs: "number.integer",
+	})
+	.or({
+		line: "number.integer",
+		text: "string",
+		reason: "'too-many' | 'none-picked'",
+		matches: "number.integer",
+	})
+	.array()
+	.atMostLength(maxPasteLines);
 const retry = { "retryOf?": "number.integer > 0" } as const;
 
 const PreviewBody = type({ kind: "'add'", role: Role, text: "string" })
 	.or({ kind: "'removal'", role: Role, memberIds: Ids })
-	// With memberIds, a Retry's misses and no roster fetch.
-	.or({ kind: "'roster_add'", unit: Unit, "memberIds?": Ids })
+	// With troopers, a Retry's misses and no roster fetch.
+	.or({ kind: "'roster_add'", unit: Unit, "troopers?": Troopers })
 	.or({ kind: "'purge'", scope: Scope, "pairs?": Pairs })
 	.or({ kind: "'re_add'", "pairs?": Pairs });
 export type PreviewBody = typeof PreviewBody.infer;
 
-const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
+const ActionBody = type({
+	kind: "'add'",
+	role: Role,
+	memberIds: Ids,
+	"unmatched?": UnmatchedLines,
+	...retry,
+})
 	.or({
 		kind: "'removal'",
 		role: Role,
@@ -80,7 +108,7 @@ const ActionBody = type({ kind: "'add'", role: Role, memberIds: Ids, ...retry })
 		"clearApprovals?": Ids,
 		...retry,
 	})
-	.or({ kind: "'roster_add'", unit: Unit, memberIds: Ids, ...retry })
+	.or({ kind: "'roster_add'", unit: Unit, troopers: Troopers, ...retry })
 	.or({ kind: "'purge'", scope: Scope, pairs: Pairs, ...retry })
 	.or({ kind: "'re_add'", pairs: Pairs, ...retry });
 
@@ -91,14 +119,16 @@ const StopBody = type({ reportId: "number.integer" });
 const count = <T>(items: readonly T[], keep: (item: T) => boolean) =>
 	items.filter(keep).length;
 
-function tally(members: readonly ReportMember[]) {
+function tally(members: readonly ReportMember[], unmatched: Unmatched[]) {
 	const of = (result: ReportMember["result"]) =>
 		count(members, (m) => m.result === result);
 	return {
 		changed: of("changed"),
-		skipped: of("skipped"),
+		// A roster add skips a trooper with no Discord account before it starts.
+		skipped: of("skipped") + count(unmatched, (u) => u.reason === "no-discord"),
 		failed: of("failed"),
 		notAttempted: of("pending"),
+		addedNobody: count(unmatched, (u) => "line" in u),
 	};
 }
 
@@ -119,9 +149,12 @@ function retryOf(report: Report): PreviewBody | null {
 			return { kind: "removal", role, memberIds: ids };
 		case "roster_add": {
 			const unit = report.unit ? findUnit(report.unit) : undefined;
-			return unit
-				? { kind: "roster_add", unit: unit.name, memberIds: ids }
-				: null;
+			// A report from before forum names were kept has its Discord names.
+			const troopers = missed.map((m) => ({
+				trooper: m.trooper ?? m.displayName,
+				memberId: m.id,
+			}));
+			return unit ? { kind: "roster_add", unit: unit.name, troopers } : null;
 		}
 		case "purge":
 			return {
@@ -141,7 +174,7 @@ function reportView(report: Report, live: number | undefined) {
 		name: actionName(report.kind, report.roles, report.unit),
 		by: report.forumUsername,
 		outcome,
-		counts: tally(report.members),
+		counts: tally(report.members, report.unmatched),
 		kind: report.kind,
 		roles: report.roles,
 		unit: report.unit,
@@ -150,6 +183,7 @@ function reportView(report: Report, live: number | undefined) {
 		endedAt: report.endedAt?.toISOString() ?? null,
 		stoppedBy: report.stoppedBy,
 		members: report.members,
+		unmatched: report.unmatched,
 		retry: outcome === "running" ? null : retryOf(report),
 	};
 }
@@ -356,8 +390,9 @@ export function foxholeApi(
 				return c.json({ skipped: result.skipped }, 200);
 			})
 			// What an action would change. Its Confirm posts the IDs of
-			// `changes` (a purge's and a re-add's with their roles), or for an
-			// add the lines' members and the picks.
+			// `changes` (a purge's and a re-add's with their roles), a roster
+			// add's troopers, or for an add the lines' members, the picks and
+			// the lines that add nobody.
 			.post("/preview", json(PreviewBody), async (c) => {
 				const body = c.req.valid("json");
 				const list = deps.members();
@@ -394,11 +429,11 @@ export function foxholeApi(
 						break;
 					}
 					case "roster_add": {
-						if (body.memberIds) {
+						if (body.troopers) {
 							spec = {
 								kind: "roster_add",
 								unit: body.unit,
-								memberIds: body.memberIds,
+								troopers: body.troopers,
 							};
 							break;
 						}
@@ -427,7 +462,10 @@ export function foxholeApi(
 						spec = {
 							kind: "roster_add",
 							unit: body.unit,
-							memberIds: roster.flatMap((r) => r.memberId ?? []),
+							troopers: roster.map(({ trooper, memberId }) => ({
+								trooper,
+								...(memberId && { memberId }),
+							})),
 						};
 						break;
 					}

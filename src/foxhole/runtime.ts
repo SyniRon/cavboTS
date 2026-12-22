@@ -11,6 +11,7 @@ import {
 	type PlannedChange,
 	plan,
 	type RoleIds,
+	unmatchedOf,
 } from "./core.ts";
 import {
 	clearApprovalForRemoval,
@@ -263,6 +264,7 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 						unit,
 						retryOf: spec.retryOf,
 						members: changes,
+						unmatched: unmatchedOf(spec),
 					},
 					by,
 				);

@@ -294,12 +294,20 @@ describe("the copy of the Go bot's data", () => {
 		assert.deepEqual(report.endedAt, new Date("2026-11-01T10:05:00Z"));
 		const role = "internal";
 		assert.deepEqual(report.members, [
-			{ id: "1", displayName: "One", username: "one", role, result: "changed" },
+			{
+				id: "1",
+				displayName: "One",
+				username: "one",
+				role,
+				trooper: "One.O",
+				result: "changed",
+			},
 			{
 				id: "2",
 				displayName: "Two.T",
 				username: "",
 				role,
+				trooper: "Two.T",
 				result: "skipped",
 				skip: "left",
 			},
@@ -318,6 +326,27 @@ describe("the copy of the Go bot's data", () => {
 				role,
 				result: "pending",
 			},
+		]);
+		assert.deepEqual(report.unmatched, [
+			{ trooper: "None.N", reason: "no-discord" },
+		]);
+	});
+
+	it("copies an add's lines that added nobody", async () => {
+		const db = await cutOver(`
+			insert into foxhole_change_log (forum_user_id, forum_username, action, report, diff) values
+				(42, 'Example.R', 'add', 'ended', '{
+					"role": "external", "outcome": "done",
+					"changed": [{"id": "1", "display_name": "One", "username": "one", "role": "external"}],
+					"skipped": null, "failed": null, "not_attempted": null,
+					"added_nobody": [
+						{"line": 2, "text": "zz", "reason": "no-match"},
+						{"line": 3, "text": "one", "reason": "same-member", "same_as": 1},
+						{"line": 4, "text": "pell", "reason": "none-picked", "matches": 2}]}');`);
+		assert.deepEqual((await latestReport(db))?.unmatched, [
+			{ line: 2, text: "zz", reason: "no-match" },
+			{ line: 3, text: "one", reason: "same-member", sameAs: 1 },
+			{ line: 4, text: "pell", reason: "none-picked", matches: 2 },
 		]);
 	});
 

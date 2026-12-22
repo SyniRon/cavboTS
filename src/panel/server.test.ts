@@ -933,6 +933,52 @@ describe("the Foxhole API", () => {
 		});
 	});
 
+	it("keeps a stopped roster add's forum names through its Retry", async (t) => {
+		const { browser, fx } = await scene(t);
+		const b = browser();
+		await b.signIn(admin);
+		const release = fx.hold();
+		const roster = await post(b, "actions", {
+			kind: "roster_add",
+			unit: "D/ACD",
+			troopers: [
+				{ trooper: "Three.T", memberId: "3" },
+				{ trooper: "One.O", memberId: "1" },
+				{ trooper: "Nine.N", memberId: "9" },
+				{ trooper: "None.N" },
+			],
+		});
+		await post(b, "stop", { reportId: roster.json().started });
+		release();
+		const { latestReport } = await settled(b);
+		assert.equal(latestReport.counts.skipped, 1);
+		assert.deepEqual(latestReport.unmatched, [
+			{ trooper: "None.N", reason: "no-discord" },
+		]);
+		assert.deepEqual(latestReport.retry, {
+			kind: "roster_add",
+			unit: "D/ACD",
+			troopers: [
+				{ trooper: "One.O", memberId: "1" },
+				{ trooper: "Nine.N", memberId: "9" },
+			],
+		});
+
+		const preview = await post(b, "preview", latestReport.retry);
+		assert.deepEqual(
+			preview
+				.json()
+				.changes.map((c: { trooper: string; skip?: string }) => [
+					c.trooper,
+					c.skip,
+				]),
+			[
+				["One.O", "holding"],
+				["Nine.N", "left"],
+			],
+		);
+	});
+
 	it("shows an action that ends while the page loads as ended, not cut off", async (t) => {
 		let reportId = 0;
 		// The action ends after the page has read the reports: its end write

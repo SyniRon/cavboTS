@@ -280,7 +280,9 @@ one (a recording's).
 The record of one Foxhole action started on the Foxhole page, and that
 action's change log entry. It names who started the action and how it
 ended, and lists the members it changed, skipped, failed on and never
-attempted.
+attempted, a roster add's by forum username. It also keeps what its
+preview showed that names no member: an add's pasted lines that added
+nobody, and a roster add's troopers with no Discord account.
 _Avoid_: summary, results, receipt.
 
 **Latest report**:

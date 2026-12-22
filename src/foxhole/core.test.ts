@@ -261,6 +261,28 @@ describe("planning a Foxhole action", () => {
 		);
 	});
 
+	it("adds a roster once per Discord ID under each trooper's forum name", () => {
+		const spec = {
+			kind: "roster_add",
+			unit: "D/ACD",
+			troopers: [
+				{ trooper: "Kilo.K", memberId: "d" },
+				{ trooper: "None.N" },
+				{ trooper: "Kilo.K", memberId: "d" },
+				{ trooper: "Alpha.A", memberId: "b" },
+				{ trooper: "Ex.X", memberId: "x" },
+			],
+		} as const;
+		assert.deepEqual(
+			plan(spec, members, recs, roleIds).map((p) => [p.trooper, p.skip]),
+			[
+				["Kilo.K", undefined],
+				["Alpha.A", "holding"],
+				["Ex.X", "left"],
+			],
+		);
+	});
+
 	it("previews a roster add by forum username", () => {
 		assert.deepEqual(
 			rosterRows(
