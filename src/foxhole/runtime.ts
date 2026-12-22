@@ -250,7 +250,8 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 			const roles = actionRoles(spec);
 			const absent = missing(roles, roleIds);
 			if (absent.length) {
-				// The roles are found by their configured names.
+				// The names are configuration, so on-call hears of it. A command's
+				// refusal tells only its member.
 				log.error("foxhole_role_missing", { kind: spec.kind, roles: absent });
 				return { refused: "role-missing", roles: absent };
 			}
