@@ -92,18 +92,27 @@ export function useActions(
 		},
 	});
 
+	// The preview read afresh under the refusal, as the Go panel did. It runs
+	// inside the start, so Confirm stays disabled until it lands.
+	const reread = async (p: Pending) => {
+		const again = await previewAction(p.body);
+		// Cancel or a newer preview made this one stale.
+		if ("refused" in again || seq.current !== p.seq) return;
+		seq.current += 1;
+		setPending({ ...p, preview: again, seq: seq.current });
+	};
+
 	const start = useMutation({
 		mutationFn: startAction,
 		onMutate: () => setNote(undefined),
 		onSuccess: async (answer) => {
 			if ("refused" in answer) {
-				// Nobody to change: the preview opens again, read afresh, so it
-				// shows nobody to change and no Confirm.
-				if (answer.refused === "nobody-to-change" && pending) {
-					const { body, retry, back } = pending;
-					preview.mutate({ body, retry, back });
-				} else setNote(refusalOf(answer));
-				return reload();
+				setNote(refusalOf(answer));
+				await Promise.all([
+					reload(),
+					answer.refused === "nobody-to-change" && pending && reread(pending),
+				]);
+				return;
 			}
 			if (pending?.back === "holders") endSelection();
 			setPending(undefined);
@@ -112,6 +121,7 @@ export function useActions(
 	});
 
 	const cancel = () => {
+		seq.current += 1;
 		if (pending) setTab(pending.back);
 		setPending(undefined);
 		setNote(undefined);
