@@ -597,8 +597,8 @@ export async function up(args: string[]) {
 	}
 }
 
-// A bot whose supervisor was killed can keep running. Its pid file names it, and
-// ps confirms the pid is still a bot, not a process that reused it.
+// A bot whose supervisor was killed can keep running. Its pid file names it,
+// and ps confirms the pid is still a bot, not a process that reused it.
 async function leftoverBot(git: GitPaths) {
 	if (!existsSync(git.botPid)) return undefined;
 	const pid = Number(readFileSync(git.botPid, "utf8"));

@@ -78,9 +78,13 @@ export async function writeTarget(
 	fetcher?: Fetcher,
 ) {
 	// fetch resolves dot segments, so /guilds/<test>/../<other> would name
-	// another guild than the one read here.
+	// another guild than the one read here. An encoded slash could do the same
+	// if Discord decodes it before routing.
 	const bare = path.split("?")[0] ?? "";
-	if (new URL(bare, "https://discord.invalid").pathname !== bare)
+	if (
+		/%2f/i.test(bare) ||
+		new URL(bare, "https://discord.invalid").pathname !== bare
+	)
 		return undefined;
 	const guild = /\/guilds\/(\d+)(?=\/|$)/.exec(bare)?.[1];
 	if (guild) return guild;

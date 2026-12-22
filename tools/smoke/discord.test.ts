@@ -30,7 +30,7 @@ it("names the guild a write acts on, so api can refuse one outside the test guil
 		["/guilds/1/../2/roles", undefined],
 		["/guilds/1/%2e%2e/2/roles", undefined],
 		["/channels/8/messages?x=/guilds/1", undefined],
-		["/guilds/1%2f..%2f2/roles", undefined],
+		["/guilds/1/..%2f..%2f2/roles", undefined],
 		["/users/@me", undefined],
 	] as const)
 		assert.equal(await writeTarget("token", path, channels), guild, path);
