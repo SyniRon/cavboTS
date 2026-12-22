@@ -71,6 +71,10 @@ export function useActions(
 	const [pending, setPending] = useState<Pending>();
 	const [note, setNote] = useState<string>();
 	const seq = useRef(0);
+	// A refusal means the page is out of date, so it loads again: a running
+	// action shows its bar and Stop, and the rows show who changed.
+	const reload = () =>
+		queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey });
 
 	const preview = useMutation({
 		mutationFn: (r: Request) => previewAction(r.body),
@@ -78,25 +82,46 @@ export function useActions(
 			setNote(undefined);
 			setTab("actions");
 		},
-		onSuccess: (answer, r) => {
-			if ("refused" in answer) return setNote(refusalOf(answer));
+		onSuccess: async (answer, r) => {
+			if ("refused" in answer) {
+				setNote(refusalOf(answer));
+				return reload();
+			}
 			seq.current += 1;
 			setPending({ ...r, preview: answer, seq: seq.current });
 		},
 	});
 
+	// The preview read afresh under the refusal, as the Go panel did. It runs
+	// inside the start, so Confirm stays disabled until it lands.
+	const reread = async (p: Pending) => {
+		const again = await previewAction(p.body);
+		// Cancel or a newer preview made this one stale.
+		if ("refused" in again || seq.current !== p.seq) return;
+		seq.current += 1;
+		setPending({ ...p, preview: again, seq: seq.current });
+	};
+
 	const start = useMutation({
 		mutationFn: startAction,
 		onMutate: () => setNote(undefined),
 		onSuccess: async (answer) => {
-			if ("refused" in answer) return setNote(refusalOf(answer));
+			if ("refused" in answer) {
+				setNote(refusalOf(answer));
+				await Promise.all([
+					reload(),
+					answer.refused === "nobody-to-change" && pending && reread(pending),
+				]);
+				return;
+			}
 			if (pending?.back === "holders") endSelection();
 			setPending(undefined);
-			await queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey });
+			await reload();
 		},
 	});
 
 	const cancel = () => {
+		seq.current += 1;
 		if (pending) setTab(pending.back);
 		setPending(undefined);
 		setNote(undefined);
