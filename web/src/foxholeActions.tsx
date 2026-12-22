@@ -200,13 +200,16 @@ const byRole = <M extends { role: FoxholeRole; displayName: string }>(
 		),
 	);
 
-// The members a report failed on, never attempted, skipped and changed, a
-// roster add's by forum username, then an add's lines that added nobody.
+// A roster add's members, by forum username.
+const byTrooper = <M extends { displayName: string; trooper?: string }>(
+	ms: readonly M[],
+) => ms.map((m) => (m.trooper ? { ...m, displayName: m.trooper } : m));
+
+// The members a report failed on, never attempted, skipped and changed,
+// then an add's lines that added nobody.
 export function ReportLists({ report }: { report: Report }) {
 	const multi = report.roles.length > 1;
-	const named = report.members.map((m) =>
-		m.trooper ? { ...m, displayName: m.trooper } : m,
-	);
+	const named = byTrooper(report.members);
 	const failed = named.flatMap((m) => (m.result === "failed" ? [m] : []));
 	const skipped = named.flatMap((m) => (m.result === "skipped" ? [m] : []));
 	const changed = named.flatMap((m) => (m.result === "changed" ? [m] : []));
@@ -752,9 +755,10 @@ function RosterPreview({ preview }: { preview: Preview }) {
 // each member.
 function ChangesPreview({ preview }: { preview: Preview }) {
 	const grants = preview.kind !== "removal" && preview.kind !== "purge";
-	const doing = preview.changes.filter((c) => !c.skip);
+	const changes = byTrooper(preview.changes);
+	const doing = changes.filter((c) => !c.skip);
 	const cleared = doing.filter((c) => c.clearApproval);
-	const skipped = preview.changes.flatMap((c) =>
+	const skipped = changes.flatMap((c) =>
 		c.skip ? [{ ...c, skip: c.skip }] : [],
 	);
 	const noted = Object.values(preview.members).filter((m) => m.note);
@@ -825,8 +829,9 @@ function ChangesPreview({ preview }: { preview: Preview }) {
 	);
 }
 
-// What the Confirm posts: the members the preview showed, with their roles
-// for a purge and a re-add, which change two.
+// What the Confirm posts: what the preview showed, with their roles for a
+// purge and a re-add, which change two, a roster add's troopers, and an
+// add's lines that add nobody.
 function confirmBody(
 	body: PreviewBody,
 	preview: Preview,

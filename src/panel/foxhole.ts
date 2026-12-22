@@ -49,8 +49,8 @@ import type { PanelEnv } from "./server.ts";
 
 // The Foxhole page's API (GLOSSARY.md "Foxhole roles"), mounted at
 // /api/foxhole. A preview plans an action over the member list, and its
-// Confirm posts the member IDs, or a purge's and a re-add's role changes,
-// the preview showed.
+// Confirm posts what the preview showed: the member IDs, a roster add's
+// troopers, or a purge's and a re-add's role changes.
 
 export type FoxholeDeps = {
 	runtime: FoxholeRuntime;
@@ -390,8 +390,9 @@ export function foxholeApi(
 				return c.json({ skipped: result.skipped }, 200);
 			})
 			// What an action would change. Its Confirm posts the IDs of
-			// `changes` (a purge's and a re-add's with their roles), or for an
-			// add the lines' members and the picks.
+			// `changes` (a purge's and a re-add's with their roles), a roster
+			// add's troopers, or for an add the lines' members, the picks and
+			// the lines that add nobody.
 			.post("/preview", json(PreviewBody), async (c) => {
 				const body = c.req.valid("json");
 				const list = deps.members();
