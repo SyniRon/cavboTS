@@ -85,7 +85,7 @@ import {
 export type PanelDeps = {
 	config: PanelConfig;
 	db: Database;
-	// The guild's roles, or undefined while Discord has sent none.
+	// The guild's roles, or undefined while the guild is unavailable.
 	roles: () => Role[] | undefined;
 	// False while the gateway connection is down and the roles may be old.
 	connected: () => boolean;

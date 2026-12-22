@@ -41,11 +41,13 @@ hearResumedUpdates();
 hearMetrics();
 
 // The panel reads the roles from discord.js's cache, which the Guilds intent
-// keeps current.
-const roles = () =>
-	client.guilds.cache
-		.get(env.guildId)
-		?.roles.cache.filter((role) => role.id !== env.guildId)
+// keeps current. An unavailable guild's cache is empty before its first
+// GUILD_CREATE and old during an outage, so it reads as none.
+const roles = () => {
+	const guild = client.guilds.cache.get(env.guildId);
+	if (!guild?.available) return undefined;
+	return guild.roles.cache
+		.filter((role) => role.id !== env.guildId)
 		.map(({ id, name, colors, position, managed }) => ({
 			id,
 			name,
@@ -53,6 +55,7 @@ const roles = () =>
 			position,
 			managed,
 		}));
+};
 
 const connected = () =>
 	client.guilds.cache.get(env.guildId)?.shard.status === Status.Ready;
