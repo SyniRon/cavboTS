@@ -180,6 +180,7 @@ describe("a server deafen the recorder joins with", () => {
 		voice.self({ ...here, deaf: true });
 		assert.deepEqual(heard, ["deafened"]);
 		assert.equal(did.filter((call) => call === "undeafen").length, 1);
+		assert.deepEqual(paged(), []);
 		await stop();
 	});
 
@@ -196,7 +197,6 @@ describe("a server deafen the recorder joins with", () => {
 		],
 	] as const)
 		it(`is told and goes to Sentry when ${failure}`, async () => {
-			const error = mock.method(log, "error", () => {});
 			const { heard, tick, liftCancelled, all } = await scene({
 				deaf: true,
 				undeafen,
@@ -207,10 +207,7 @@ describe("a server deafen the recorder joins with", () => {
 			assert.ok(liftCancelled());
 			tick(30 * second);
 			assert.deepEqual(await all(), ["deafened", "no_audio"]);
-			assert.deepEqual(
-				error.mock.calls.map(({ arguments: [logged] }) => logged),
-				[msg],
-			);
+			assert.deepEqual(paged(), [msg]);
 		});
 });
 
