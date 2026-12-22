@@ -1,9 +1,5 @@
 name: Build and Push Docker Image
 
-# DEPRECATED: this deploys the Go bot and does not work for the TypeScript bot.
-# Its deploy probe needs the Go bot's panel. Replace it before the first
-# release.
-#
 # A published release builds and pushes the image, then deploys it. A
 # prerelease stops after the push. workflow_dispatch skips the build and
 # deploys a tag Docker Hub already holds; that is the redeploy and rollback
@@ -17,10 +13,10 @@ name: Build and Push Docker Image
 # wait. To push a release past a recording, cancel its waiting run, then
 # dispatch the same tag with force.
 #
-# One quirk of the rollback path: a dispatch of a tag older than 0.16.0 rolls
-# the host back but fails the probe, because those builds have no panel to
-# report a version. The deployment is then recorded as failed even though the
-# host is running the old tag.
+# One quirk of the rollback path: a dispatch of a Go bot's tag (0.28.1 or
+# older) rolls the host back but fails the probe, because those builds have no
+# /api/frame. The deployment is then recorded as failed even though the host
+# is running the old tag.
 on:
   release:
     types: [published]
@@ -101,10 +97,9 @@ jobs:
       cancel-in-progress: false
     env:
       STATUS_URL: https://cavbot2.7cav.us/recording-status
-      PROBE_URL: https://cavbot2.7cav.us/signin
-      # Longer than the API's 120 s. The panel listener starts after slash
-      # command registration, and Discord rate-limits that to about 40 s on
-      # its own, on top of the pull and the recreate.
+      PROBE_URL: https://cavbot2.7cav.us/api/frame
+      # The pull, the recreate and the startup migrations come before the
+      # panel listens.
       PROBE_TIMEOUT_SECONDS: 180
 
     steps:
@@ -158,20 +153,17 @@ jobs:
               "$DEPLOY_USER@$DEPLOY_HOST" "$TAG"
 
       # The host returning is not the same as the new container serving. Poll
-      # the public signin page (served with no session, passes through the
-      # proxy) until it renders the tag. The bytes matched are the other half
-      # of the contract documented above the version element in
-      # panel/templates/layout.html; the delimiters keep 0.16.0 from matching
-      # 0.16.01. Past the timeout the job fails and the deployment is recorded
+      # the panel's /api/frame, which needs no session, until its version is
+      # the tag. Past the timeout the job fails and the deployment is recorded
       # as failed.
-      - name: Wait for the signin page to report the tag
+      - name: Wait for the panel to report the tag
         timeout-minutes: 5
         run: |
           set -euo pipefail
           deadline=$((SECONDS + PROBE_TIMEOUT_SECONDS))
           while (( SECONDS < deadline )); do
-            body=$(curl -fsS --max-time 10 "$PROBE_URL" || true)
-            if [[ "$body" == *">cavbot2 $TAG<"* ]]; then
+            version=$(curl -fsS --max-time 10 "$PROBE_URL" | jq -r '.version' 2>/dev/null || true)
+            if [[ "$version" == "$TAG" ]]; then
               echo "$PROBE_URL reports $TAG"
               exit 0
             fi
