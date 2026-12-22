@@ -144,8 +144,9 @@ async function joinVoice(
 						),
 					)
 					// It ends this subscription. Only a recording's first is logged.
-					// The library throws only for a wrong key, or for DAVE failures
-					// it can't repair, so the speaker is lost.
+					// The library throws for a packet the call's key can't open, or
+					// after 36 DAVE failures with no transition to repair. One costs
+					// a packet, a run of them the speaker.
 					.on("error", (err) => {
 						if (unreadable) return;
 						unreadable = true;

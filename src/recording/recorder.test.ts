@@ -232,6 +232,7 @@ it("ends a recording it cannot write", async () => {
 		type: "ended",
 		reason: "write_failed",
 	});
+	assert.deepEqual(paged(), ["capture_failed"]);
 });
 
 it("leaves the channel when its directory can't be made", async () => {
