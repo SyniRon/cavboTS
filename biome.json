@@ -8,6 +8,7 @@
 	"files": {
 		"includes": [
 			"src/**",
+			"tools/**",
 			"web/**",
 			"!web/dist",
 			"vite.config.ts",

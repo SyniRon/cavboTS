@@ -19,7 +19,10 @@
 --    If one is running or is new since your last look, do this step again.
 -- 3. Stop the Go bot, which ends its open voice sessions:
 --    docker compose stop cavbot2
--- 4. Make the new tables with the TypeScript bot's image, without starting it:
+-- 4. Point the stack at the TypeScript release's tag, as a deploy's forced
+--    command does, and pull it with docker compose pull cavbot2. A prerelease
+--    pushes the image but deploys nothing. Then make the new tables with that
+--    image, without starting it:
 --    docker compose run --rm cavbot2 node -e 'import("/app/src/db/index.ts").then((m) => m.migrateDatabase())'
 -- 5. docker compose exec -T postgres psql -U cavbot -d cavbot -v ON_ERROR_STOP=1 < deprecated/cutover.sql
 -- 6. Only once step 5 has printed COMMIT, empty the recordings volume and give
