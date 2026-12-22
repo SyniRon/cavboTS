@@ -77,8 +77,9 @@ export function failureOf(err: unknown): Failure {
 			return { skip: "left" };
 		case missingPermissions:
 			return { failure: failures.missingPermissions, fault: false };
+		// A role deleted under a running action is a configuration fault.
 		case unknownRole:
-			return { failure: failures.roleDeleted, fault: false };
+			return { failure: failures.roleDeleted, fault: true };
 		default:
 			return { failure: failures.rejected, fault: true };
 	}
@@ -248,7 +249,12 @@ export function createFoxholeRuntime(db: Database, discord: FoxholeDiscord) {
 			const roleIds = discord.roleIds();
 			const roles = actionRoles(spec);
 			const absent = missing(roles, roleIds);
-			if (absent.length) return { refused: "role-missing", roles: absent };
+			if (absent.length) {
+				// The names are configuration, so on-call hears of it. A command's
+				// refusal tells only its member.
+				log.error("foxhole_role_missing", { kind: spec.kind, roles: absent });
+				return { refused: "role-missing", roles: absent };
+			}
 
 			const unit = spec.kind === "roster_add" ? spec.unit : undefined;
 			const slot: Running = {

@@ -31,7 +31,7 @@ const discordError = (code: number) =>
 async function scene(t: TestContext, members: Member[]) {
 	t.mock.method(log, "info", () => {});
 	t.mock.method(log, "warn", () => {});
-	t.mock.method(log, "error", () => {});
+	const errorLog = t.mock.method(log, "error", () => {});
 	const db = await testDatabase();
 	const calls: string[] = [];
 	const errors = new Map<string, unknown>();
@@ -62,6 +62,8 @@ async function scene(t: TestContext, members: Member[]) {
 		db,
 		calls,
 		errors,
+		// The ERROR lines, each of which goes to Sentry.
+		paged: () => errorLog.mock.calls.map((c) => c.arguments),
 		discord,
 		runtime: createFoxholeRuntime(db, discord),
 		// A short store fault: the next n writes fail.
@@ -190,6 +192,8 @@ describe("the Foxhole runtime", () => {
 			refused: "role-missing",
 			roles: ["external"],
 		});
+		// The role's name is configuration, so on-call hears of it.
+		assert.equal(sc.paged().length, 1);
 		await started(await purge("internal")).ended;
 		assert.deepEqual(sc.calls, ["remove 1 ri"]);
 	});
@@ -232,7 +236,8 @@ describe("the Foxhole runtime", () => {
 		]);
 		sc.errors.set("1", discordError(10007));
 		sc.errors.set("2", discordError(50013));
-		sc.errors.set("3", discordError(10011));
+		const deleted = discordError(10011);
+		sc.errors.set("3", deleted);
 		sc.errors.set("4", discordError(500));
 		const run = started(
 			await sc.runtime.start(
@@ -256,6 +261,11 @@ describe("the Foxhole runtime", () => {
 				{ id: "3", result: "failed", why: failures.roleDeleted },
 				{ id: "4", result: "failed", why: failures.rejected },
 			],
+		);
+		// One ERROR line for the action, with the deleted role as its first fault.
+		assert.deepEqual(
+			sc.paged().map(([, fields]) => fields?.err),
+			[deleted],
 		);
 	});
 
