@@ -71,6 +71,10 @@ export function useActions(
 	const [pending, setPending] = useState<Pending>();
 	const [note, setNote] = useState<string>();
 	const seq = useRef(0);
+	// A refusal means the page is out of date, so it loads again: a running
+	// action shows its bar and Stop, and the rows show who changed.
+	const reload = () =>
+		queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey });
 
 	const preview = useMutation({
 		mutationFn: (r: Request) => previewAction(r.body),
@@ -78,8 +82,11 @@ export function useActions(
 			setNote(undefined);
 			setTab("actions");
 		},
-		onSuccess: (answer, r) => {
-			if ("refused" in answer) return setNote(refusalOf(answer));
+		onSuccess: async (answer, r) => {
+			if ("refused" in answer) {
+				setNote(refusalOf(answer));
+				return reload();
+			}
 			seq.current += 1;
 			setPending({ ...r, preview: answer, seq: seq.current });
 		},
@@ -89,10 +96,18 @@ export function useActions(
 		mutationFn: startAction,
 		onMutate: () => setNote(undefined),
 		onSuccess: async (answer) => {
-			if ("refused" in answer) return setNote(refusalOf(answer));
+			if ("refused" in answer) {
+				// Nobody to change: the preview opens again, read afresh, so it
+				// shows nobody to change and no Confirm.
+				if (answer.refused === "nobody-to-change" && pending) {
+					const { body, retry, back } = pending;
+					preview.mutate({ body, retry, back });
+				} else setNote(refusalOf(answer));
+				return reload();
+			}
 			if (pending?.back === "holders") endSelection();
 			setPending(undefined);
-			await queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey });
+			await reload();
 		},
 	});
 

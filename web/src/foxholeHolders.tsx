@@ -342,13 +342,16 @@ export function Holders({
 	const approvals = useMutation({
 		mutationFn: saveApprovals,
 		onSuccess: async (answer, { op }) => {
-			if ("refused" in answer)
-				return setResult({
+			if ("refused" in answer) {
+				setResult({
 					refused:
 						answer.refused === "member-list"
 							? memberListRefusal
 							: approvalRefusals[op],
 				});
+				// The rows show the approvals that made the refusal.
+				return queryClient.refetchQueries({ queryKey: foxholeQuery.queryKey });
+			}
 			setSelection(new Set());
 			const skipped = new Set("skipped" in answer ? answer.skipped : []);
 			setResult(
