@@ -7,7 +7,9 @@ import { migrationsFolder } from "./index.ts";
 // so a test process keeps one and empties it on each call.
 let client: PGlite | undefined;
 
+// rollback ends a transaction a failed test left open.
 const empty = `
+	rollback;
 	do $$
 	declare s name;
 	begin
