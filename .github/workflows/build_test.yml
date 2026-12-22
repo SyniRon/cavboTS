@@ -13,8 +13,8 @@ jobs:
   gate:
     name: Gate
     runs-on: ubuntu-latest
-    # The gate takes about 2 minutes. A test process that never exits would
-    # otherwise hold the job until GitHub's 6 hour limit.
+    # A test process that never exits would otherwise hold the job until
+    # GitHub's 6 hour limit.
     timeout-minutes: 15
 
     steps:
