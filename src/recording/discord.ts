@@ -144,10 +144,13 @@ async function joinVoice(
 						),
 					)
 					// It ends this subscription. Only a recording's first is logged.
+					// The library throws for a packet the call's key can't open, or
+					// after 36 DAVE failures with no transition to repair. One costs
+					// a packet, a run of them the speaker.
 					.on("error", (err) => {
 						if (unreadable) return;
 						unreadable = true;
-						log.warn("voice_packet_unreadable", { ...line, err });
+						log.error("voice_packet_unreadable", { ...line, err });
 					})
 					// "start" comes only after a pause, so it misses a speaker who goes on.
 					.on("close", () => {

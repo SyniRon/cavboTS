@@ -16,9 +16,13 @@ const second = 1000;
 const minute = 60 * second;
 
 let dir: string;
+// The msg of each line that goes to Sentry.
+let paged: () => string[];
 beforeEach(async () => {
-	for (const level of ["info", "warn", "error"] as const)
+	for (const level of ["info", "warn"] as const)
 		mock.method(log, level, () => {});
+	const { mock: error } = mock.method(log, "error", (_msg: string) => {});
+	paged = () => error.calls.map(({ arguments: [msg] }) => msg);
 	mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 	dir = await mkdtemp(join(tmpdir(), "recorder-"));
 });
@@ -124,6 +128,7 @@ describe("a dropped connection", () => {
 			const { voice, all } = await scene();
 			voice[call]();
 			assert.deepEqual(await all(), [reason]);
+			assert.deepEqual(paged(), [`recording_${reason}`]);
 		});
 });
 
@@ -145,6 +150,7 @@ describe("the recorder's own voice state", () => {
 			const { voice, all } = await scene();
 			voice.self({ channelId, deaf: false });
 			assert.deepEqual(await all(), [reason]);
+			assert.deepEqual(paged(), []);
 		});
 });
 
@@ -153,6 +159,7 @@ describe("silence", () => {
 		const { all, tick } = await scene();
 		tick(minute);
 		assert.deepEqual(await all(), ["no_audio"]);
+		assert.deepEqual(paged(), []);
 	});
 
 	it("of five minutes later is told once", async () => {
@@ -195,6 +202,7 @@ it("ends at the fifth encryption restart with no good audio in between", async (
 	assert.deepEqual(heard, []);
 	restart(1);
 	assert.deepEqual(await all(), ["encryption_failed"]);
+	assert.deepEqual(paged(), ["recording_encryption_failed"]);
 });
 
 it("keeps what it hears until it stops, but no packet that is not audio", async () => {
@@ -224,6 +232,7 @@ it("ends a recording it cannot write", async () => {
 		type: "ended",
 		reason: "write_failed",
 	});
+	assert.deepEqual(paged(), ["capture_failed"]);
 });
 
 it("leaves the channel when its directory can't be made", async () => {
