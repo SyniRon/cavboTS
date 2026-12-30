@@ -32,6 +32,19 @@ function scene({ has, roles = 0n }: { has?: Overwrite; roles?: bigint }) {
 		allow: String(allow),
 		deny: String(deny),
 	});
+	const raw = (recorder?: Overwrite) => ({
+		id: "vc",
+		type: ChannelType.GuildVoice,
+		name: "vc",
+		bitrate: 64000,
+		permission_overwrites: [
+			row("guild", OverwriteType.Role, {
+				allow: 0n,
+				deny: ViewChannel | Connect,
+			}),
+			...(recorder ? [row("rec", OverwriteType.Member, recorder)] : []),
+		],
+	});
 	internals.guilds._add({
 		id: "guild",
 		roles: [
@@ -39,26 +52,16 @@ function scene({ has, roles = 0n }: { has?: Overwrite; roles?: bigint }) {
 			{ id: "bots", name: "bots", permissions: String(roles) },
 		],
 		members: [{ user: { id: "rec", username: "rec" }, roles: ["bots"] }],
-		channels: [
-			{
-				id: "vc",
-				type: ChannelType.GuildVoice,
-				name: "vc",
-				bitrate: 64000,
-				permission_overwrites: [
-					row("guild", OverwriteType.Role, {
-						allow: 0n,
-						deny: ViewChannel | Connect,
-					}),
-					...(has ? [row("rec", OverwriteType.Member, has)] : []),
-				],
-			},
-		],
+		channels: [raw(has)],
 	});
 	const channel = client.guilds.cache.get("guild")?.channels.cache.get("vc");
 	assert.ok(channel?.isVoiceBased());
 	const state = { channel, overwrite: has, calls: 0 };
 	const route = Routes.channelPermission("vc", "rec");
+	client.rest.get = async (path) => {
+		assert.equal(path, Routes.channel("vc"));
+		return raw(state.overwrite);
+	};
 	client.rest.put = async (path, options) => {
 		assert.equal(path, route);
 		const body = options?.body as { type: number } & Record<
@@ -106,6 +109,16 @@ describe("a recorder let into a channel", () => {
 			await (await letIn(s.channel, "rec"))();
 			assert.equal(s.calls, 0);
 		}
+	});
+
+	// discord.js drops a deleted overwrite from its cache only on Discord's event.
+	it("gets in again before the cache hears that it was let out", async () => {
+		const s = scene({});
+		const letOut = await letIn(s.channel, "rec");
+		await s.channel.fetch();
+		await letOut();
+		await letIn(s.channel, "rec");
+		assert.equal(s.overwrite?.allow, ViewChannel | Connect);
 	});
 
 	it("needs nothing undone in a channel that was deleted", async () => {

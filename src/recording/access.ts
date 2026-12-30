@@ -11,6 +11,8 @@ const { Administrator, Connect, ViewChannel } = PermissionFlagsBits;
 // back as it was. A recorder whose roles reach the channel gets one too, so it
 // can still rejoin if the channel is locked while it records.
 export async function letIn(channel: VoiceBasedChannel, recorderId: string) {
+	// The cache can still hold what the last recording here has just put back.
+	await channel.fetch();
 	const overwrites = channel.permissionOverwrites;
 	const before = overwrites.cache.get(recorderId);
 	if (
