@@ -138,6 +138,17 @@ fixtures, such as roles and nicknames, and to read results from roles, the
 audit log and the registered commands. Write down each fixture as you make it,
 for step 5.
 
+**A second member.** No check needs a second person. Sign the person's alt
+account in at <https://ptb.discord.com>, beside their own account at
+<https://discord.com>, since each address keeps its own login. The alt is no
+admin, so it also stands in for the member a command refuses. To make it leave,
+kick it with `smoke api`. It rejoins through an invite, and Discord may show a
+CAPTCHA, which the person solves.
+
+**Sound in a recording.** `pnpm smoke speak <voice-channel-id> --seconds 90`
+plays a tone as the last recorder, so nobody has to talk. That recorder can't
+record at the same time.
+
 **Recording faults.** Discord itself makes the faults a pass can reach. To
 move the call to another voice server, set the channel's region with
 `pnpm smoke api PATCH /channels/<id> '{"rtc_region":"rotterdam"}'`.
