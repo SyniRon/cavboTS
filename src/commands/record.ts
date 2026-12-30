@@ -31,7 +31,7 @@ export const notVoice = "isn't a voice or stage channel";
 export const isHub = "is a hub";
 export const already = "is already being recorded";
 export const noRecorder = "No recorder is free";
-export const noAccess = "can't join";
+export const noAccess = "The bot can't let";
 export const full = "is full";
 export const notStarted = "The recorder couldn't join";
 export const stopped = "Stopped recording";
@@ -65,7 +65,7 @@ function startRefusal(refusal: StartRefusal) {
 					: "Try again in a few minutes."
 			}`;
 		case "no_access":
-			return `❌ ${userMention(refusal.recorderId)} ${noAccess} ${channelMention(refusal.channelId)}. It needs View Channel and Connect there.`;
+			return `❌ ${noAccess} ${userMention(refusal.recorderId)} into ${channelMention(refusal.channelId)}.`;
 		case "full":
 			return `❌ ${channelMention(refusal.channelId)} ${full}.`;
 		case "failed":
