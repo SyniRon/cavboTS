@@ -47,6 +47,10 @@ export const recordings = createRecordings(
 			);
 		},
 		channelName: (channelId) => voiceChannel(channelId)?.name,
+		sees: (channelId, memberId) =>
+			chat(channelId)
+				.permissionsFor(memberId)
+				?.has(PermissionFlagsBits.ViewChannel) ?? false,
 		full(channelId, recorderId) {
 			const channel = chat(channelId);
 			const can = channel.permissionsFor(recorderId);

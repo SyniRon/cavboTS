@@ -147,6 +147,7 @@ async function scene(t: TestContext) {
 				channelId: voice.get(id) ?? null,
 			}),
 			channelName: (id) => (id === "text" ? undefined : `Channel ${id}`),
+			sees: (channelId) => channelId !== "private",
 			full: () => s.full,
 			async letIn(channelId, recorderId) {
 				if (s.letInRefused) throw new Error("Missing Permissions");
@@ -226,6 +227,13 @@ describe("a start", () => {
 		assert.deepEqual(s.recorded(), ["vc2"]);
 	});
 
+	it("records a channel the member is in but can't see, as when moved there", async (t) => {
+		const s = await scene(t);
+		await s.go("nco", "private");
+		await s.start("nco");
+		assert.deepEqual(s.recorded(), ["private"]);
+	});
+
 	it("goes on when the DM is refused or the notice can't be posted", async (t) => {
 		const s = await scene(t);
 		s.dmsClosed = true;
@@ -245,6 +253,7 @@ describe("a start", () => {
 		assert.equal(await refused("sgt"), "no_channel");
 		assert.equal(await refused("nco", "text"), "not_voice");
 		assert.equal(await refused("nco", "hub"), "hub");
+		assert.equal(await refused("nco", "private"), "hidden");
 		s.letInRefused = true;
 		assert.equal(await refused("nco"), "no_access");
 		s.letInRefused = false;

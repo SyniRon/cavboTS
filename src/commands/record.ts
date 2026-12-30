@@ -28,6 +28,7 @@ export const recordingOff = "Voice recording is off";
 export const needRole = "You need a recording role to";
 export const noChannel = "Join a voice channel or name one";
 export const notVoice = "isn't a voice or stage channel";
+export const hidden = "You can't see";
 export const isHub = "is a hub";
 export const already = "is already being recorded";
 export const noRecorder = "No recorder is free";
@@ -54,6 +55,8 @@ function startRefusal(refusal: StartRefusal) {
 			return `❌ ${noChannel}.`;
 		case "not_voice":
 			return `❌ ${channelMention(refusal.channelId)} ${notVoice}.`;
+		case "hidden":
+			return `❌ ${hidden} ${channelMention(refusal.channelId)}.`;
 		case "hub":
 			return `❌ ${channelMention(refusal.channelId)} ${isHub}. Record the channel it makes when you join it.`;
 		case "already":

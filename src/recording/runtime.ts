@@ -47,6 +47,7 @@ export type RecordingDiscord = {
 		| undefined;
 	// Undefined for anything but a voice or stage channel.
 	channelName(channelId: string): string | undefined;
+	sees(channelId: string, memberId: string): boolean;
 	// Whether a channel has no room for a recorder.
 	full(channelId: string, recorderId: string): boolean;
 	// Lets a recorder into a channel its roles may not reach. Returns what puts
@@ -131,7 +132,7 @@ const asRunning = (row: typeof recordings.$inferSelect): Running => ({
 export type StartRefusal =
 	| { refused: "off" | "no_role" | "no_channel" }
 	| {
-			refused: "not_voice" | "hub" | "already" | "full" | "failed";
+			refused: "not_voice" | "hidden" | "hub" | "already" | "full" | "failed";
 			channelId: string;
 	  }
 	| { refused: "no_access"; channelId: string; recorderId: string }
@@ -392,6 +393,10 @@ export function createRecordings(
 			if (!channelId) return { refused: "no_channel" };
 			const channelName = discord.channelName(channelId);
 			if (channelName === undefined) return { refused: "not_voice", channelId };
+			// Discord's picker hides these, but a hand-made request can name one, and
+			// the bot would let the recorder in.
+			if (channelId !== member.channelId && !discord.sees(channelId, userId))
+				return { refused: "hidden", channelId };
 			const [hub] = await db
 				.select({ id: hubs.id })
 				.from(hubs)
