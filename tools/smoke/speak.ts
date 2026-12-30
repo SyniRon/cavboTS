@@ -9,7 +9,7 @@ import {
 	StreamType,
 	VoiceConnectionStatus,
 } from "@discordjs/voice";
-import { Client, Events, GatewayIntentBits } from "discord.js";
+import { ChannelType, Client, Events, GatewayIntentBits } from "discord.js";
 import { checkTestGuild } from "./discord.ts";
 import { gitPaths, readEnvFile } from "./env.ts";
 
@@ -56,7 +56,8 @@ export async function speak(args: string[]) {
 		await ready;
 		const guild = await client.guilds.fetch(guildId);
 		const channel = await guild.channels.fetch(channelId);
-		if (!channel?.isVoiceBased())
+		// A stage would take the tone in silence, since a bot joins its audience.
+		if (channel?.type !== ChannelType.GuildVoice)
 			throw new Error(`${channelId} is not a voice channel in the test guild`);
 
 		const connection = joinVoiceChannel({

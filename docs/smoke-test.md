@@ -13,8 +13,9 @@ runs the check lists of one or more PRs on one build: an open PR's branch, or
 run passes on `develop` until no merged PR carries the label.
 
 You run every step of a pass and write the report. The person you work for
-comes in at two points only, and the step that needs them says so: consent on
-the real forum, and slash commands that post as them.
+comes in at three points only, and the step that needs them says so: consent on
+the real forum, slash commands that post as them, and their alt account's
+sign-in.
 
 ## 1. Write the check list
 
