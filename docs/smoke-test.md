@@ -146,8 +146,9 @@ kick it with `smoke api`. It rejoins through an invite, and Discord may show a
 CAPTCHA, which the person solves.
 
 **Sound in a recording.** `pnpm smoke speak <voice-channel-id> --seconds 90`
-plays a tone as the last recorder, so nobody has to talk. That recorder can't
-record at the same time.
+plays a tone as the last recorder, so nobody has to talk. Run it after `up`,
+whose bot takes an idle recorder out of its channel when it starts. That
+recorder can't record at the same time.
 
 **Recording faults.** Discord itself makes the faults a pass can reach. To
 move the call to another voice server, set the channel's region with
@@ -243,9 +244,11 @@ also needs Docker for the smoke Postgres. Recording checks also need:
   `RECORDER_TOKENS`. The README's
   [Set up voice recording](../README.md#set-up-voice-recording) section sets
   one up.
-- A second recorder, for checks that record two channels at once.
+- A second recorder, for `smoke speak` and for checks that record two channels
+  at once.
 - A recording role, set on the Settings page and given to the account that runs
   `/record`.
 - ffmpeg with the libopus encoder on the `PATH` the bot starts with.
   `ffmpeg -hide_banner -encoders | grep libopus` shows whether a build has it.
-  `up --env PATH=<dir>:$PATH` points the bot at one in `<dir>`.
+  `up --env PATH=<dir>:$PATH` points the bot at one in `<dir>`. `smoke speak`
+  uses the one on your own `PATH`.

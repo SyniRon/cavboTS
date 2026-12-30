@@ -65,6 +65,10 @@ export async function speak(args: string[]) {
 			adapterCreator: guild.voiceAdapterCreator,
 			selfDeaf: false,
 		});
+		// The library reconnects by itself. Unheard, an error ends the process.
+		connection.on("error", (err) =>
+			console.error(`voice connection: ${err.message}`),
+		);
 		const interrupted = new Promise<void>((resolve) => {
 			process.once("SIGINT", resolve).once("SIGTERM", resolve);
 		});
@@ -73,14 +77,26 @@ export async function speak(args: string[]) {
 			const tone = spawn(
 				"ffmpeg",
 				[
-					...["-loglevel", "fatal", "-f", "lavfi"],
-					...["-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`],
-					...["-ac", "2", "-c:a", "libopus", "-f", "ogg", "pipe:1"],
+					"-loglevel",
+					"fatal",
+					"-f",
+					"lavfi",
+					"-i",
+					`sine=frequency=440:sample_rate=48000:duration=${seconds}`,
+					"-ac",
+					"2",
+					"-c:a",
+					"libopus",
+					"-f",
+					"ogg",
+					"pipe:1",
 				],
 				{ stdio: ["ignore", "pipe", "inherit"] },
 			);
 			const failed = new Promise<never>((_, reject) =>
-				tone.once("error", reject),
+				tone.once("error", reject).once("exit", (code) => {
+					if (code !== 0) reject(new Error("ffmpeg stopped early"));
+				}),
 			);
 			const player = createAudioPlayer();
 			connection.subscribe(player);
@@ -96,6 +112,7 @@ export async function speak(args: string[]) {
 			);
 			await Promise.race([
 				entersState(player, AudioPlayerStatus.Idle, (seconds + 30) * 1000),
+				failed,
 				interrupted,
 			]);
 			tone.kill();
